@@ -26,6 +26,8 @@ Gmail 通过 multipart media upload 上传原始字节，避免将整个原件�
 
 原始邮件会完整读入内存，`MAX_PARSE_BYTES` 只限制 MIME 解析。上传方式和解析降级无法消除 Worker 内存、执行时间及供应商大小限制。
 
+Cloudflare Email Sending 的大小上限依据 2026-11-26 实测（提交 `b7f0964`，wrangler 4.143.0，`compatibility_date` 2026-04-27）。测试用已部署的临时 Worker，按 `cloudflare-email-fallback.ts` 的结构发信：短正文加一个 `message/rfc822` 类型的 `original.eml` 附件，附件以 `ArrayBuffer` 传给 `send_email` 绑定，账号可以向未验证收件人发信。附件为 18、19、24、24.9 MiB 时调用成功；附件为 25.1 MiB 时两次都返回不带错误码的 `internal error`，25.5 MiB 和 26 MiB 返回 `E_VALIDATION_ERROR`（`email too large`），都不是官方错误表中的 `E_CONTENT_TOO_LARGE`。上限按附件原始字节计算，与官方的 25 MiB 一致。24.9 MiB 附件发往已验证目标地址和未验证的 Gmail 加号别名都已送达，送达状态以 GraphQL `emailSendingAdaptive` 事件为准；Base64 编码后整封邮件约 34 MiB，收件方邮箱的接收上限需另行满足。兜底代码不区分错误码，任何发送失败都转入 Resend。`wrangler dev` 的远程 `send_email` 绑定不能序列化 `ArrayBuffer` 附件，改传 Base64 字符串时 19 MiB 就会报错，大附件测试须使用已部署的 Worker。
+
 ## 通知恢复
 
 首次处理状态初始化 `telegram_done: false`、通知缓存 ID 和下一次补偿时间，让 Cron 能在后台通知中断后识别待处理邮件。
