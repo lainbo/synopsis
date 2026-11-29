@@ -32,13 +32,9 @@ flowchart TD
   K -- "否" --> M["Cloudflare Email Sending fallback"]
   M --> N{"Cloudflare Email Sending 成功?"}
   N -- "是" --> O["记录 fallback 备份并发送/补偿 Gmail fallback alert"]
-  N -- "否" --> P["Resend fallback"]
-  P --> Q{"Resend 成功?"}
-  Q -- "是" --> R["记录 fallback 备份并发送/补偿 Gmail fallback alert"]
-  Q -- "否" --> S["记录 backup_error_chain, critical alert, throw 触发 Email Routing retry"]
+  N -- "否" --> S["记录 backup_error_chain, critical alert, throw 触发 Email Routing retry"]
   L --> C1["startEmailNotification(): 保存通知正文缓存"]
   O --> C1
-  R --> C1
   C1 --> T["ctx.waitUntil(notifyEmailSummary())"]
   T --> U["按 SUMMARY_PROVIDER 生成摘要"]
   U --> V["更新缓存中的摘要文本与摘要结果"]
@@ -153,15 +149,13 @@ flowchart TD
 | `kv-write.ts` | 处理状态、邮件缓存及消息映射的 KV 429 延迟重试 |
 | `mime-parser.ts` | 两条入口共用的 `parseEmailForProcessing()`：解析阈值判断、postal-mime 解析与 degraded parse |
 | `raw-email.ts` | 读取原始邮件 bytes |
-| `backup-orchestrator.ts` | Gmail -> Cloudflare Email Sending -> Resend 备份链路 |
+| `backup-orchestrator.ts` | Gmail -> Cloudflare Email Sending 备份链路 |
 | `gmail-auth.ts` | 按账号获取 Gmail OAuth access token 并分别缓存在内存中 |
 | `gmail-api.ts` | 按账号发起 Gmail API 请求、401 后强制刷新 token 重试一次、错误原因解析 |
 | `gmail-backup.ts` | Gmail `messages.insert`（multipart media upload，固定写入账号 1）和按账号 `trash` |
 | `gmail-direct.ts` | Gmail 直收：发现直收账号、按推送邮箱地址匹配账号、逐账号 `users.watch` 续期、`history.list` 增量同步、读取邮件并进入通知 |
-| `base64url.ts` | Base64 编码与 Gmail `raw` 字段的 base64url 解码 |
+| `base64url.ts` | Gmail `raw` 字段与 Pub/Sub 推送体的 base64url 解码 |
 | `cloudflare-email-fallback.ts` | Cloudflare Email Sending 兜底，附带原始 MIME 附件 |
-| `resend-fallback.ts` | Resend 兜底，附带原始 MIME 附件 |
-| `fallback-email-content.ts` | 两条兜底共用的主题、纯文本和 HTML 默认值 |
 | `notification-orchestrator.ts` | 待通知状态字段、准备正文缓存并启动后台通知；基于预存正文生成摘要、更新缓存、发送 Telegram、合并保存结果 |
 | `telegram-compensation.ts` | Cron 扫描失败状态并补偿通知/告警 |
 | `email-cache.ts` | `email:<uuid>` 缓存、`msgmap:<messageId>` 映射 |
@@ -175,7 +169,7 @@ flowchart TD
 | `reliability-alerts.ts` | Gmail fallback、critical backup、兜底回环、Gmail auth、Gmail 直收监听续期及同步位置重置告警 |
 | `config.ts` | 环境变量读取与必填校验，Gmail 账号编号与变量名的对应 |
 | `logging.ts` | 结构化日志输出 |
-| `error-reason.ts` | Gmail 与 Resend 错误原因的格式校验 |
+| `error-reason.ts` | Gmail 错误原因的格式校验 |
 | `text-limit.ts` | 按字素边界限长，供 Telegram 发送和摘要输入共用 |
 
 ## KV key 约定

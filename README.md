@@ -8,7 +8,7 @@
 - Telegram 提供中文摘要、验证码复制和可读正文查看。点「原文」后可再点「返回摘要」重新生成。
 - Gmail 主备份成功时，可在本人 Bot 私聊中将对应 Gmail 副本移入垃圾箱并删除 Telegram 消息。
 - 可选：直接发到 Gmail 的邮件经 Pub/Sub 推送后，同样生成摘要、通知同一个 Bot，并可将 Gmail 中的这封邮件移入垃圾箱；可同时监听多个 Gmail 账号。
-- Gmail 备份失败时，依次尝试 Cloudflare Email Sending 和 Resend，发送带 `original.eml` 附件的兜底邮件。
+- Gmail 备份失败时，通过 Cloudflare Email Sending 发送带 `original.eml` 附件的兜底邮件。
 - AI 或 Telegram 失败不影响已经完成的原件备份；定时任务每 5 分钟按状态补发通知和告警，启用 Gmail 直收时同时续期监听。
 
 项目面向个人使用：Gmail 主备份写入一个账号，直收通知可监听多个 Gmail 账号，Telegram 仅支持本人私聊。正文缓存和消息映射默认保存 7 天，完整邮件保存在备份邮箱。
@@ -19,8 +19,8 @@
 flowchart TD
     A[Cloudflare Email Routing 收到域名邮件] --> B[Worker 读取原始邮件]
     B --> C[Gmail API 写入原件]
-    C -- 失败 --> D[依次尝试 Cloudflare Email Sending 和 Resend]
-    D -- 全部失败 --> E[记录失败、尝试告警并让邮件处理报错]
+    C -- 失败 --> D[尝试 Cloudflare Email Sending 兜底]
+    D -- 失败 --> E[记录失败、尝试告警并让邮件处理报错]
     C -- 成功 --> F[生成 AI 摘要并通知 Telegram]
     D -- 接受兜底发送 --> F
     F -- 通知失败 --> G[KV 记录状态，Cron 按重试上限补发]
@@ -47,11 +47,10 @@ Gmail 主备份使用 `users.messages.insert`，写入 OAuth 授权账号。兜�
 | 必需 | Gmail 账号及自己的 Google OAuth 客户端 | 保存原始邮件 |
 | 必需 | Telegram Bot 和本人私聊 ID | 接收摘要、操作邮件 |
 | 三选一 | 通用 OpenAI 兼容服务、OpenRouter 或 Gemini 的密钥和模型 | 生成摘要，只需申请所选服务 |
-| 可选兜底 | Cloudflare Email Sending 的已验证发件域名 | Gmail 失败后的第一兜底 |
-| 可选兜底 | Resend 的已验证发件地址及密钥 | Gmail 和 Cloudflare 兜底失败后使用 |
+| 可选兜底 | Cloudflare Email Sending 的已验证发件域名 | Gmail 失败后的兜底发送 |
 | 可选 | 关联结算账号的 Google Cloud 项目及 Pub/Sub | Gmail 直收邮件的摘要通知 |
 
-可以先配置 Gmail、Telegram 和一种 AI 服务。正式收信建议至少配好一种兜底；两种都未配置时，Gmail 失败会导致本次原件备份失败。
+可以先配置 Gmail、Telegram 和一种 AI 服务。正式收信建议配置 Cloudflare Email Sending 兜底；未配置时，Gmail 失败会导致本次原件备份失败。
 
 各服务的费用、配额和地区可用性由服务商决定。邮件内容会发送到这些服务，详见 [隐私说明](docs/privacy.md)。
 
@@ -61,7 +60,7 @@ Gmail 主备份使用 `users.messages.insert`，写入 OAuth 授权账号。兜�
 
 1. **基础必填**：Gmail 的 3 项授权信息、Telegram 的 3 项配置，以及 KV 绑定。
 2. **AI 三选一**：填写所选供应商的模型和 API key；另外两家无需申请或填写。
-3. **邮件兜底**：按使用的兜底服务填写，正式收信建议配置。
+3. **邮件兜底**：按需配置 Cloudflare Email Sending，正式收信建议配置。
 4. **可选参数**：Base URL、提示词、解析大小和重试次数等，一般可用默认值。使用其他 OpenAI 兼容服务时，需要填写该服务的 Base URL。
 
 ### 安装依赖和创建 KV
@@ -146,37 +145,25 @@ pnpm exec wrangler secret put GEMINI_API_KEY
 
 ### 3. 邮件兜底：按需配置
 
-Gmail 主备份成功时不会使用这些配置。可以只配置其中一种；两种都配好时，按 Cloudflare Email Sending、Resend 的顺序尝试。正式收信建议至少配好一种，减少 Gmail 授权失效或接口故障造成的备份失败。
+Gmail 主备份成功时不会使用这些配置。正式收信建议配置 Cloudflare Email Sending，减少 Gmail 授权失效或接口故障造成的备份失败。
 
-| 使用场景 | 该场景必填 |
+| 必填项 | 说明 |
 |---|---|
-| 任一种邮件兜底 | `BACKUP_EMAIL_TO`：能独立收信、不会路由回本 Worker 的邮箱 |
-| Cloudflare Email Sending | `CF_EMAIL_FROM`，以及 `wrangler.jsonc` 中名为 `EMAIL` 的 `send_email` 绑定 |
-| Resend | `RESEND_API_KEY` 和 `RESEND_FROM`（已验证的发件地址） |
+| `BACKUP_EMAIL_TO` | 能独立收信、不会路由回本 Worker 的邮箱 |
+| `CF_EMAIL_FROM` | 已验证的 Cloudflare 发件地址 |
+| `EMAIL` 绑定 | `wrangler.jsonc` 中名为 `EMAIL` 的 `send_email` 绑定，`allowed_sender_addresses` 包含 `CF_EMAIL_FROM` |
 
 <details>
 <summary>展开兜底配置步骤和生产 Secret 命令</summary>
 
-本地在 `.dev.vars` 中取消所需兜底项的注释并填写。生产先写入共用收件地址：
+本地在 `.dev.vars` 中取消兜底项的注释并填写。生产先验证发件域名，取消 `wrangler.jsonc` 中 `send_email` 的注释并将 `allowed_sender_addresses` 替换为已验证发件地址，再写入收发件地址：
 
 ```bash
 pnpm exec wrangler secret put BACKUP_EMAIL_TO
-```
-
-使用 Cloudflare Email Sending 时，先验证发件域名，再取消 `wrangler.jsonc` 中 `send_email` 的注释，将 `allowed_sender_addresses` 替换为已验证发件地址。`CF_EMAIL_FROM` 填同一个地址：
-
-```bash
 pnpm exec wrangler secret put CF_EMAIL_FROM
 ```
 
-使用 Resend 时，再写入该服务的配置：
-
-```bash
-pnpm exec wrangler secret put RESEND_API_KEY
-pnpm exec wrangler secret put RESEND_FROM
-```
-
-发信账号准备见 [Gmail 与兜底设置](docs/gmail-oauth-setup.md)。未配置的兜底在执行到该步骤时会失败，并继续尝试下一家；全部备份失败时会记录失败、尝试告警并让邮件处理报错。
+发信账号准备见 [Gmail 与兜底设置](docs/gmail-oauth-setup.md)。未配置时，Gmail 失败后的兜底步骤会失败，记录失败原因、尝试告警并让邮件处理报错。
 
 </details>
 

@@ -23,18 +23,13 @@ TG_WEBHOOK_SECRET=""
 # GEMINI_API_KEY=""
 # 三家的 *_BASE_URL 均可省略，默认使用各自官方地址；自定义地址填在 vars 中。
 
-# 3. 邮件兜底：按需配置，正式收信建议至少配好一种。
-# 未配置可正常使用 Gmail 主备份，但 Gmail 失败时没有相应的兜底能力。
-# 使用任一种兜底时必填：能独立收信、不会路由回本 Worker 的地址。
+# 3. 邮件兜底：可选，正式收信建议配置 Cloudflare Email Sending。
+# 未配置可正常使用 Gmail 主备份，但 Gmail 失败时没有兜底能力。
+# 启用时还需在 wrangler.jsonc 中启用 send_email 绑定。
+# BACKUP_EMAIL_TO：能独立收信、不会路由回本 Worker 的地址。
+# CF_EMAIL_FROM：必须与 allowed_sender_addresses 中的已验证发件地址一致。
 # BACKUP_EMAIL_TO=""
-
-# Cloudflare Email Sending：还需启用 wrangler.jsonc 的 send_email 绑定。
-# CF_EMAIL_FROM 必须与 allowed_sender_addresses 中的已验证发件地址一致。
 # CF_EMAIL_FROM=""
-
-# Resend：使用时以下两项都必填，RESEND_FROM 使用已验证的发件地址。
-# RESEND_API_KEY=""
-# RESEND_FROM=""
 
 # 4. Gmail 直收通知：可选，启用 GMAIL_DIRECT_TOPIC 时必填。
 # 自行生成随机字符串，Pub/Sub 推送地址的 token 参数使用同一个值；见 docs/gmail-direct-setup.md。

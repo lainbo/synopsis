@@ -6,7 +6,7 @@
 |---|---|---|
 | 基础必填 | Gmail 的 3 项授权信息、Telegram 的 3 项配置、`MAIL_KV` 绑定 | — |
 | AI 三选一 | 所选模式的模型和 API key；`SUMMARY_PROVIDER` 默认 `openai`，其他模式需显式指定 | 另外两家的全部变量；使用官方接口时的 Base URL |
-| 邮件兜底 | 使用哪种兜底，就补齐该服务及共用收件地址的配置 | 暂未使用的兜底服务；正式收信建议至少配好一种 |
+| 邮件兜底 | 使用 Cloudflare Email Sending 兜底时，补齐收发件地址和 `EMAIL` 绑定 | 暂不使用兜底时可省略；正式收信建议配置 |
 | Gmail 直收通知 | 启用时同时填写主题、标签和推送 token；每增加一个账号，补一组带编号的 refresh token 和标签 | 不需要直收通知时全部省略 |
 | 共用可选项 | 无 | 提示词、Gmail 用户标识、解析大小、重试次数等均有默认行为 |
 
@@ -153,17 +153,15 @@ Gmail 授权过程见 [Gmail 设置](../gmail-oauth-setup.md)，Bot 设置见 [T
 
 ## 邮件兜底：按需配置
 
-Gmail 主备份成功时不会读取这些配置；Gmail 失败后依次尝试 Cloudflare Email Sending、Resend。两种兜底可以分别配置，正式收信建议至少配好一种。
+Gmail 主备份成功时不会读取这些配置；Gmail 失败后尝试 Cloudflare Email Sending。正式收信建议配置，减少 Gmail 授权失效或接口故障造成的备份失败。
 
-| 使用场景 | 该场景必填 | 配置位置与要求 |
-|---|---|---|
-| 任一种邮件兜底 | `BACKUP_EMAIL_TO` | 本地 `.dev.vars` / 生产 Secret；能独立收信，避免再次路由回本 Worker |
-| Cloudflare Email Sending | `CF_EMAIL_FROM` | 本地 `.dev.vars` / 生产 Secret；已验证的 Cloudflare 发件地址 |
-| Cloudflare Email Sending | `EMAIL` 绑定 | 取消 `wrangler.jsonc` 中 `send_email` 的注释；`allowed_sender_addresses` 包含 `CF_EMAIL_FROM` 使用的地址 |
-| Resend | `RESEND_API_KEY` | 本地 `.dev.vars` / 生产 Secret；Resend API 密钥 |
-| Resend | `RESEND_FROM` | 本地 `.dev.vars` / 生产 Secret；Resend 已验证的发件地址 |
+| 必填项 | 配置位置与要求 |
+|---|---|
+| `BACKUP_EMAIL_TO` | 本地 `.dev.vars` / 生产 Secret；能独立收信，避免再次路由回本 Worker |
+| `CF_EMAIL_FROM` | 本地 `.dev.vars` / 生产 Secret；已验证的 Cloudflare 发件地址 |
+| `EMAIL` 绑定 | 取消 `wrangler.jsonc` 中 `send_email` 的注释；`allowed_sender_addresses` 包含 `CF_EMAIL_FROM` 使用的地址 |
 
-这些变量和绑定没有默认值。未配置的兜底在执行到该步骤时会失败，并继续尝试下一家；全部备份失败时会记录失败、尝试 Telegram 告警并让邮件处理报错。两种都未配置时，原件备份完全依赖 Gmail。发信账号设置见 [Gmail 与兜底设置](../gmail-oauth-setup.md)。
+这些变量和绑定没有默认值。未配置兜底时，Gmail 失败后的兜底步骤会失败，随后记录失败原因、尝试 Telegram 告警并让邮件处理报错；此时原件备份完全依赖 Gmail。发信账号设置见 [Gmail 与兜底设置](../gmail-oauth-setup.md)。
 
 ## Gmail 直收通知：可选
 

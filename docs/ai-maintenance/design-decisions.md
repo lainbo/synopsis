@@ -8,7 +8,7 @@
 |---|---|---|
 | 原始邮件备份优先 | 邮件需要完整归档，摘要和通知可以稍后处理 | AI、Telegram、缓存和告警失败不得撤销已经完成的备份 |
 | Gmail 使用 `users.messages.insert` | 直接写入原始 MIME，减少二次投递受到认证和反垃圾策略影响的机会 | 保留原始字节与附件，使用用户 OAuth 授权 |
-| Gmail 失败后依次尝试 Cloudflare Email Sending 和 Resend | 在主备份不可用时尝试保存原件 | 兜底邮件必须附带 `original.eml`；供应商接受发送后停止备份链，最终投递仍需关注 |
+| Gmail 失败后尝试 Cloudflare Email Sending 兜底 | 在主备份不可用时尝试保存原件 | 兜底邮件必须附带 `original.eml`；供应商接受发送后停止备份链，最终投递仍需关注 |
 | 按阶段记录处理状态 | 邮件重试时，已完成的备份和待完成的通知需要分别处理 | 读取到 `backup_done=true` 时跳过备份，继续处理未完成的通知或告警 |
 | 通知由后台任务即时尝试，Cron 后续补偿 | 通知失败不应使整封邮件重新备份 | 保存状态和正文，让后续执行能够接手 |
 | 原文只在本人 Bot 私聊中查看 | 邮件正文和 Gmail 操作需要访问控制 | 同时检查 webhook secret、私聊类型、chat ID、点击者 ID 和消息映射 |
@@ -22,11 +22,11 @@ Gmail 通过 multipart media upload 上传原始字节，避免将整个原件�
 
 供应商调用和 KV 状态保存分别处理异常。供应商已经确认成功后，KV 写入失败不能触发另一家供应商再次发送。成功结果保留在当前执行的状态中，通知阶段保存状态时会再次写入。处理状态、正文缓存和消息映射遇到 KV 写入 429 时，等待 1 秒后重试一次。
 
-`BACKUP_EMAIL_TO` 被路由回本 Worker 时，兜底邮件会被当成新邮件处理；Gmail 仍然失败就会再发一封，邮件体积逐轮增大并重复调用 AI 和 Telegram。两种兜底邮件都带 `X-Processing-Id`，入站时据此或按 SMTP 收件地址等于 `BACKUP_EMAIL_TO` 识别回环副本，只写 Gmail，在第一轮停止转发。该邮件头经外部邮箱自动转发通常会保留；转发时被去掉则只能依靠收件地址识别，自动转发回本域名时无法识别。外部发件人伪造该邮件头时，其邮件同样只写 Gmail 并触发告警，不生成摘要。拦截只能停止循环和重复费用，兜底副本没有存到独立邮箱；副本被拒收后能否保存取决于重投期间 Gmail 是否恢复，因此仍须把 `BACKUP_EMAIL_TO` 配置为外部邮箱。
+`BACKUP_EMAIL_TO` 被路由回本 Worker 时，兜底邮件会被当成新邮件处理；Gmail 仍然失败就会再发一封，邮件体积逐轮增大并重复调用 AI 和 Telegram。兜底邮件带 `X-Processing-Id`，入站时据此或按 SMTP 收件地址等于 `BACKUP_EMAIL_TO` 识别回环副本，只写 Gmail，在第一轮停止转发。该邮件头经外部邮箱自动转发通常会保留；转发时被去掉则只能依靠收件地址识别，自动转发回本域名时无法识别。外部发件人伪造该邮件头时，其邮件同样只写 Gmail 并触发告警，不生成摘要。拦截只能停止循环和重复费用，兜底副本没有存到独立邮箱；副本被拒收后能否保存取决于重投期间 Gmail 是否恢复，因此仍须把 `BACKUP_EMAIL_TO` 配置为外部邮箱。
 
 原始邮件会完整读入内存，`MAX_PARSE_BYTES` 只限制 MIME 解析。上传方式和解析降级无法消除 Worker 内存、执行时间及供应商大小限制。
 
-Cloudflare Email Sending 的大小上限依据 2026-11-26 实测（提交 `b7f0964`，wrangler 4.143.0，`compatibility_date` 2026-04-27）。测试用已部署的临时 Worker，按 `cloudflare-email-fallback.ts` 的结构发信：短正文加一个 `message/rfc822` 类型的 `original.eml` 附件，附件以 `ArrayBuffer` 传给 `send_email` 绑定，账号可以向未验证收件人发信。附件为 18、19、24、24.9 MiB 时调用成功；附件为 25.1 MiB 时两次都返回不带错误码的 `internal error`，25.5 MiB 和 26 MiB 返回 `E_VALIDATION_ERROR`（`email too large`），都不是官方错误表中的 `E_CONTENT_TOO_LARGE`。上限按附件原始字节计算，与官方的 25 MiB 一致。24.9 MiB 附件发往已验证目标地址和未验证的 Gmail 加号别名都已送达，送达状态以 GraphQL `emailSendingAdaptive` 事件为准；Base64 编码后整封邮件约 34 MiB，收件方邮箱的接收上限需另行满足。兜底代码不区分错误码，任何发送失败都转入 Resend。`wrangler dev` 的远程 `send_email` 绑定不能序列化 `ArrayBuffer` 附件，改传 Base64 字符串时 19 MiB 就会报错，大附件测试须使用已部署的 Worker。
+Cloudflare Email Sending 的大小上限依据 2026-11-26 实测（提交 `b7f0964`，wrangler 4.143.0，`compatibility_date` 2026-04-27）。测试用已部署的临时 Worker，按 `cloudflare-email-fallback.ts` 的结构发信：短正文加一个 `message/rfc822` 类型的 `original.eml` 附件，附件以 `ArrayBuffer` 传给 `send_email` 绑定，账号可以向未验证收件人发信。附件为 18、19、24、24.9 MiB 时调用成功；附件为 25.1 MiB 时两次都返回不带错误码的 `internal error`，25.5 MiB 和 26 MiB 返回 `E_VALIDATION_ERROR`（`email too large`），都不是官方错误表中的 `E_CONTENT_TOO_LARGE`。上限按附件原始字节计算，与官方的 25 MiB 一致。24.9 MiB 附件发往已验证目标地址和未验证的 Gmail 加号别名都已送达，送达状态以 GraphQL `emailSendingAdaptive` 事件为准；Base64 编码后整封邮件约 34 MiB，收件方邮箱的接收上限需另行满足。兜底代码不区分错误码，任何发送失败都记录失败并触发严重备份告警与 Email Routing 重试。`wrangler dev` 的远程 `send_email` 绑定不能序列化 `ArrayBuffer` 附件，改传 Base64 字符串时 19 MiB 就会报错，大附件测试须使用已部署的 Worker。
 
 ## 通知恢复
 
@@ -60,7 +60,7 @@ Cron 按编号顺序串行续期和同步各账号，单个账号失败只记录
 
 ## Telegram 与摘要输出
 
-“删邮件+消息”只在 Gmail 主备份成功或来自 Gmail 直收时出现。点击后先删除 Telegram 消息，让消息立即消失。Gmail 查询和移入垃圾箱共需两次请求，实例新启动时还要先换取访问令牌，因此放到响应后的后台执行。查询返回 404 或已有 `TRASH` 标签时，视为 Gmail 操作已完成。消息删除后原按钮无法再用来重试，所以后台失败时另发一条带重试按钮的提示，并为它写入指向同一 Gmail 邮件的映射；正文缓存保留到 Gmail 处理成功。Telegram 删除失败时消息和按钮仍在，当场处理 Gmail，KV 全部保留供重试。已知限制：后台任务只有响应后 30 秒，Gmail 请求卡住超过这段时间时任务被中止，邮件留在 Gmail 中且不会收到提示；提示本身发送失败时只留日志。走 Cloudflare / Resend 兜底时不显示该按钮。
+“删邮件+消息”只在 Gmail 主备份成功或来自 Gmail 直收时出现。点击后先删除 Telegram 消息，让消息立即消失。Gmail 查询和移入垃圾箱共需两次请求，实例新启动时还要先换取访问令牌，因此放到响应后的后台执行。查询返回 404 或已有 `TRASH` 标签时，视为 Gmail 操作已完成。消息删除后原按钮无法再用来重试，所以后台失败时另发一条带重试按钮的提示，并为它写入指向同一 Gmail 邮件的映射；正文缓存保留到 Gmail 处理成功。Telegram 删除失败时消息和按钮仍在，当场处理 Gmail，KV 全部保留供重试。已知限制：后台任务只有响应后 30 秒，Gmail 请求卡住超过这段时间时任务被中止，邮件留在 Gmail 中且不会收到提示；提示本身发送失败时只留日志。走 Cloudflare Email Sending 兜底时不显示该按钮。
 
 所有按钮回调先应答再执行。`CallbackQuery` 不带点击时间，Worker 只能用 `answerCallbackQuery` 的结果判断点击是否仍然有效，应答失败时丢弃这次点击并返回 200。依据是 2026-11-06 的生产记录（Worker 版本 `dd1b8bf8`，时间为台北时间）：`getWebhookInfo` 的 `last_synchronization_error_date` 为 23:22:51，积压的点击在同一秒到达 Worker，此前 22:57 起没有回调请求，消息和 Gmail 邮件因此被延迟处理。这些回调应答失败后 Worker 返回 500，Telegram 按指数退避重试，生产记录中的间隔增长到 64 秒，排在后面的点击到 23:25:22 才送达。开源 Bot API 代码中 `callback_query` 更新的有效期为 150 秒，同一用户共用一个投递队列。已用无效回调 ID 确认 Telegram 的响应是 HTTP 400、`query is too old and response timeout expired or query ID is invalid`。
 

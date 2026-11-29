@@ -6,8 +6,6 @@ export interface Env {
   GMAIL_REFRESH_TOKEN: string;
   BACKUP_EMAIL_TO: string;
   CF_EMAIL_FROM: string;
-  RESEND_API_KEY: string;
-  RESEND_FROM: string;
   SUMMARY_PROVIDER?: string;
   OPENAI_API_KEY?: string;
   OPENAI_BASE_URL?: string;

@@ -5,7 +5,7 @@ export const PROCESSING_STATE_TTL_SECONDS = 86400;
 
 export interface ProcessingState {
   backup_done?: boolean;
-  backup_provider?: "gmail" | "cloudflare_email" | "resend";
+  backup_provider?: "gmail" | "cloudflare_email";
   backup_done_at?: string;
   gmail_message_id?: string;
   gmail_account?: string;

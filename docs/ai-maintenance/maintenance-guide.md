@@ -7,7 +7,7 @@
 | 任务 | 先看 |
 |------|------|
 | 改邮件接收、解析、幂等 | `src/handlers/email.ts`、`processing-id.ts`、`processing-state.ts`、`mime-parser.ts` |
-| 改 Gmail 或备份兜底 | `backup-orchestrator.ts`、`gmail-auth.ts`、`gmail-api.ts`、`gmail-backup.ts`、`cloudflare-email-fallback.ts`、`resend-fallback.ts`、`fallback-email-content.ts` |
+| 改 Gmail 或备份兜底 | `backup-orchestrator.ts`、`gmail-auth.ts`、`gmail-api.ts`、`gmail-backup.ts`、`cloudflare-email-fallback.ts` |
 | 改 Gmail 直收 | `src/handlers/gmail-push.ts`、`gmail-direct.ts`、`config.ts`（账号编号与变量名）、`gmail-auth.ts`、`gmail-api.ts`、`mime-parser.ts`、`notification-orchestrator.ts`、`docs/gmail-direct-setup.md` |
 | 改摘要或 Telegram 通知 | `notification-orchestrator.ts`、`email-summary.ts`、`summary-request.ts`、`openai-summary.ts`、`openrouter-summary.ts`、`gemini-summary.ts`、`telegram.ts`、`email-cache.ts` |
 | 改 Telegram 按钮 | `telegram-callback.ts`、`telegram.ts`、`email-cache.ts`、`gmail-backup.ts` |
@@ -26,7 +26,7 @@
 - 供应商发送的 `try/catch` 只包含发送调用；备份成功后的 KV 保存失败不能触发下一家供应商。成功结果保留在当前处理状态中，后续通知写入会再次保存该结果。
 - 处理状态、邮件缓存和消息映射写入通过 `putKvValue` 处理 429：等待 1 秒后重试一次，其他错误直接交给调用方。摘要与 Telegram 结果合并写入处理状态。
 - Gmail insert 走 `/upload/.../messages?uploadType=multipart`（multipart/related，JSON metadata + `message/rfc822` 原始字节），不把整封原件放进 JSON 的 `raw` 字段，以免体积明显变大。
-- Cloudflare Email Sending / Resend fallback 必须附带 `original.eml`（原始 MIME）附件；解析被跳过或失败时占位正文不算备份，附件才是。CF binding 附件 `content` 传 `ArrayBuffer`，Resend 传 base64 字符串。Resend 整封邮件上限为 40 MB，包含正文和 Base64 编码后的附件，见 [Resend 附件限制](https://resend.com/docs/dashboard/emails/attachments#attachment-limitations)。Cloudflare Email Sending 整封邮件上限为 25 MiB，包含正文和附件，按附件原始字节计算，已验证目标地址和其他收件人相同，见 [Email Service limits](https://developers.cloudflare.com/email-service/platform/limits/) 和 [实测记录](design-decisions.md#原件保存与状态写入)。Workers Free 计划只能发给账号中的已验证目标地址，发给已验证目标地址在任何计划下都不计入发送额度，因此 `BACKUP_EMAIL_TO` 应验证为 Email Routing 目标地址。入站 Email Routing 上限为 25 MiB；原件作为附件重新封装后的兜底邮件仍须满足发送大小限制。
+- Cloudflare Email Sending fallback 必须附带 `original.eml`（原始 MIME）附件；解析被跳过或失败时占位正文不算备份，附件才是。CF binding 附件 `content` 传 `ArrayBuffer`。Cloudflare Email Sending 整封邮件上限为 25 MiB，包含正文和附件，按附件原始字节计算，已验证目标地址和其他收件人相同，见 [Email Service limits](https://developers.cloudflare.com/email-service/platform/limits/) 和 [实测记录](design-decisions.md#原件保存与状态写入)。Workers Free 计划只能发给账号中的已验证目标地址，发给已验证目标地址在任何计划下都不计入发送额度，因此 `BACKUP_EMAIL_TO` 应验证为 Email Routing 目标地址。入站 Email Routing 上限为 25 MiB；原件作为附件重新封装后的兜底邮件仍须满足发送大小限制。
 - `handleEmail` 和 Gmail 直收的首次状态写入都通过 `buildTelegramPendingPatch()` 初始化 `telegram_done: false`、`telegram_email_id` 和 `telegram_next_retry_at`（telegram_done 已为 true 除外）。备份完成后先保存正文缓存，再进入 `waitUntil`；Cron 需要正文与缓存 ID 才能恢复摘要。正文准备失败时通知入口再尝试一次，不能使原件备份重试。
 - Cron 仅为已完成备份的邮件补偿摘要通知；缓存没有摘要时重新生成，已有摘要时优先复用，并恢复缓存中的摘要结果。备份失败告警按各自状态补偿。摘要失败占位提示应准确反映备份状态。
 - Telegram 失败不在当前 email handler 内循环重试；只记录状态和 `telegram_next_retry_at`。

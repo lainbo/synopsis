@@ -1,6 +1,6 @@
 # Synopsis
 
-本项目是部署在 Cloudflare Workers 上的个人域名邮件处理中枢：邮件进入域名后，原始邮件必须可靠备份到 Gmail；Gmail 失败时走 Cloudflare Email Sending / Resend 兜底；Telegram 负责即时摘要和告警；Telegram 或 AI 摘要失败不能影响原始邮件备份。
+本项目是部署在 Cloudflare Workers 上的个人域名邮件处理中枢：邮件进入域名后，原始邮件必须可靠备份到 Gmail；Gmail 失败时走 Cloudflare Email Sending 兜底；Telegram 负责即时摘要和告警；Telegram 或 AI 摘要失败不能影响原始邮件备份。
 
 ## 先读哪份文档
 
@@ -38,7 +38,7 @@
 
 ## 维护硬边界
 
-- 不要硬编码 Gmail、Telegram、OpenRouter、Gemini、Resend、Cloudflare token 或任何账号凭据。
+- 不要硬编码 Gmail、Telegram、OpenRouter、Gemini、Cloudflare token 或任何账号凭据。
 - 修改故障处理、重试、补偿、幂等逻辑前，先建立证据链；复杂逻辑优先查设计说明，必要时查对应 Git 历史。
 - Workers runtime 不使用 Node.js built-ins；外部调用用 native `fetch` 和 Web API。
 - Gmail 备份是最高优先级；AI 摘要或 Telegram 失败不得阻断或回滚 Gmail / fallback 备份。

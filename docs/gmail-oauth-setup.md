@@ -32,10 +32,6 @@ pnpm exec wrangler secret put GMAIL_REFRESH_TOKEN
 
 按 [Cloudflare Email Service 文档](https://developers.cloudflare.com/email-service/) 开通发送功能并验证域名。将发件地址写入私有配置的 `send_email.allowed_sender_addresses`，同一地址作为 `CF_EMAIL_FROM` Secret。将能独立收到邮件的地址作为 `BACKUP_EMAIL_TO`，避免把兜底邮件又路由回本 Worker。
 
-Gmail 失败后先尝试该发送绑定，邮件附带原始 MIME 文件 `original.eml`。供应商接受发送即记录备份完成，并发送或补偿兜底告警；“接受发送”不等于已经确认最终投递。
+Gmail 失败后尝试该发送绑定，邮件附带原始 MIME 文件 `original.eml`。供应商接受发送即记录备份完成，并发送或补偿兜底告警；“接受发送”不等于已经确认最终投递。
 
-## Resend
-
-在 Resend 验证发件域名，创建密钥，将 `RESEND_API_KEY` 和 `RESEND_FROM` 写入 Secrets。它在 Gmail 和 Cloudflare Email Sending 都失败时使用，同样附带 `original.eml`。
-
-三家都失败时记录失败原因、尝试发送严重告警并抛错，让 Email Routing 重试。兜底链需分别具备可用账号、域名验证及发送配额。
+Gmail 和 Cloudflare Email Sending 都失败时记录失败原因、尝试发送严重告警并抛错，让 Email Routing 重试。兜底需要可用的发件域名验证及发送配额。

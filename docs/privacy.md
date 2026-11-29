@@ -7,7 +7,7 @@
 | Cloudflare Email Routing / Workers | 完整原始邮件，在 Worker 内解析和处理 |
 | Gmail | 原始 MIME 和附件，保存在 OAuth 授权的账号 1；启用直收通知时，Worker 读取每个直收账号中带过滤器标签的直收邮件 |
 | Google Cloud Pub/Sub | 启用直收通知时转发各直收账号的 Gmail 变化通知，内容为 Gmail 地址和 `historyId`，不含邮件内容；推送地址包含 `GMAIL_DIRECT_PUSH_SECRET` |
-| Cloudflare Email Sending / Resend | 兜底时发送邮件及 `original.eml` 原始附件到 `BACKUP_EMAIL_TO` |
+| Cloudflare Email Sending | 兜底时发送邮件及 `original.eml` 原始附件到 `BACKUP_EMAIL_TO` |
 | 所选 AI 服务及自定义代理 | 可读正文、收发件信息、主题和日期等摘要输入；可能包含验证码和其他敏感信息 |
 | Telegram | 摘要、验证码、告警；点击原文按钮后会显示可读正文及邮件头信息 |
 | Cloudflare KV | 处理状态、邮件元信息、可读正文、摘要、Telegram 与 Gmail 消息映射 |
@@ -21,7 +21,7 @@
 - 告警状态和去重记录使用各自期限，详见 [KV 保存期限](ai-maintenance/architecture.md#kv-key-约定)。
 - `gmail-direct:watch`、`gmail-direct:cursor` 及其他账号带编号的同名键：启用直收通知时按账号保存监听配置、标签 ID、Gmail 地址和同步位置，不过期；停用后可手动删除。
 - Gmail 和 Telegram 的数据按各自服务及用户操作保留。删除 Telegram 消息不会自动删除所有供应商记录。
-- “删邮件+消息”只在 Gmail 主备份成功或来自 Gmail 直收时出现，删除 Telegram 消息并将 Gmail 中的邮件移入垃圾箱。消息删除后清理对应映射，Gmail 处理成功后清理正文缓存；Gmail 处理失败时保留正文缓存，并为失败提示消息另存一份映射供重试；消息删不掉时映射和正文缓存都保留。保留的记录按 7 天期限过期。不会清除处理状态、兜底邮件、日志或 AI 服务端记录。走 Cloudflare / Resend 兜底时没有这个按钮。
+- “删邮件+消息”只在 Gmail 主备份成功或来自 Gmail 直收时出现，删除 Telegram 消息并将 Gmail 中的邮件移入垃圾箱。消息删除后清理对应映射，Gmail 处理成功后清理正文缓存；Gmail 处理失败时保留正文缓存，并为失败提示消息另存一份映射供重试；消息删不掉时映射和正文缓存都保留。保留的记录按 7 天期限过期。不会清除处理状态、兜底邮件、日志或 AI 服务端记录。走 Cloudflare Email Sending 兜底时没有这个按钮。
 
 ## 日志与配置
 

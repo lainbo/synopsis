@@ -194,9 +194,7 @@ async function compensateFallbackAlert(
     return;
   }
 
-  const provider = state.backup_provider === "resend" ? "resend" : "cloudflare_email";
   const alert = await sendFallbackBackupAlert(env, buildParsedFromState(state), {
-    provider,
     gmailReason: extractChainReason(state, "gmail_failed") ?? "unknown_error"
   });
   const nextAttempts = attempts + 1;
@@ -248,8 +246,7 @@ async function compensateCriticalBackupAlert(
   const alert = await sendCriticalBackupAlert(env, buildParsedFromState(state), {
     gmailReason: extractChainReason(state, "gmail_failed") ?? "unknown_error",
     cloudflareReason:
-      extractChainReason(state, "cloudflare_email_failed") ?? "unknown_error",
-    resendReason: extractChainReason(state, "resend_failed") ?? "unknown_error"
+      extractChainReason(state, "cloudflare_email_failed") ?? "unknown_error"
   });
   const nextAttempts = attempts + 1;
 

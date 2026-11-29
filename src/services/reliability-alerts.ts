@@ -51,7 +51,6 @@ export async function sendFallbackBackupAlert(
   env: Env,
   parsed: ParsedEmailForProcessing,
   details: {
-    provider: "cloudflare_email" | "resend";
     gmailReason: string;
   }
 ): Promise<ReliabilityAlertResult> {
@@ -61,7 +60,7 @@ export async function sendFallbackBackupAlert(
     `发件人: ${parsed.from || "(未知发件人)"}`,
     `收件人: ${formatRecipients(parsed.to)}`,
     `主题: ${parsed.subject || "(无主题)"}`,
-    `兜底: ${formatFallbackProvider(details.provider)}`,
+    "兜底: Cloudflare Email Sending",
     `原因: ${sanitizeAlertReason(details.gmailReason)}`
   ].join("\n");
 
@@ -74,7 +73,6 @@ export async function sendCriticalBackupAlert(
   details: {
     gmailReason: string;
     cloudflareReason: string;
-    resendReason: string;
   }
 ): Promise<ReliabilityAlertResult> {
   const text = [
@@ -83,12 +81,11 @@ export async function sendCriticalBackupAlert(
     `发件人: ${parsed.from || "(未知发件人)"}`,
     `收件人: ${formatRecipients(parsed.to)}`,
     `主题: ${parsed.subject || "(无主题)"}`,
-    "失败链路: Gmail API / Cloudflare Email Sending / Resend",
+    "失败链路: Gmail API / Cloudflare Email Sending",
     "原因: all_backup_failed",
     `Gmail: ${sanitizeAlertReason(details.gmailReason)}`,
     `Cloudflare Email Sending: ${sanitizeAlertReason(details.cloudflareReason)}`,
-    `Resend: ${sanitizeAlertReason(details.resendReason)}`,
-    "请检查 Gmail 授权、Cloudflare Email Sending、Resend 配置。"
+    "请检查 Gmail 授权和 Cloudflare Email Sending 配置。"
   ].join("\n");
 
   return sendAlertText(env, text, { timeoutMs: CRITICAL_ALERT_TIMEOUT_MS });
@@ -325,10 +322,6 @@ function getAlertErrorReason(error: unknown): string {
 
 function formatRecipients(recipients: string[]): string {
   return recipients.length > 0 ? recipients.join(", ") : "(未知收件人)";
-}
-
-function formatFallbackProvider(provider: "cloudflare_email" | "resend"): string {
-  return provider === "cloudflare_email" ? "Cloudflare Email Sending" : "Resend";
 }
 
 async function loadGmailAuthAlertState(

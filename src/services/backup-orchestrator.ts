@@ -5,7 +5,6 @@ import {
   sendCloudflareFallback,
   CloudflareEmailFallbackError
 } from "./cloudflare-email-fallback";
-import { sendResendFallback, ResendFallbackError } from "./resend-fallback";
 import { mergeProcessingState, type ProcessingState } from "./processing-state";
 import {
   classifyGmailAuthExpiryReason,
@@ -49,7 +48,6 @@ export async function backupEmail({
         env,
         processingId,
         parsed,
-        provider,
         gmailReason: extractGmailReasonFromChain(
           state.backup_error_chain ?? state.backup_error
         ),
@@ -74,10 +72,6 @@ export async function backupEmail({
     {
       provider: "cloudflare_email" as const,
       send: async () => (await sendCloudflareFallback(env, processingId, parsed, rawBytes)).messageId
-    },
-    {
-      provider: "resend" as const,
-      send: async () => (await sendResendFallback(env, processingId, parsed, rawBytes)).id
     }
   ];
   const reasons: Partial<Record<NonNullable<ProcessingState["backup_provider"]>, string>> = {};
@@ -130,7 +124,6 @@ export async function backupEmail({
         env,
         processingId,
         parsed,
-        provider,
         gmailReason: reasons.gmail ?? "unknown_error",
         state
       }).catch((error) => {
@@ -165,8 +158,7 @@ export async function backupEmail({
   ) {
     const alert = await sendCriticalBackupAlert(env, parsed, {
       gmailReason: reasons.gmail ?? "unknown_error",
-      cloudflareReason: reasons.cloudflare_email ?? "unknown_error",
-      resendReason: reasons.resend ?? "unknown_error"
+      cloudflareReason: reasons.cloudflare_email ?? "unknown_error"
     });
     Object.assign(failureState, {
       critical_backup_alert_done: alert.ok,
@@ -180,7 +172,7 @@ export async function backupEmail({
   }
 
   throw new Error(
-    `backup_failed_all_providers:gmail=${reasons.gmail};cloudflare_email=${reasons.cloudflare_email};resend=${reasons.resend}`
+    `backup_failed_all_providers:gmail=${reasons.gmail};cloudflare_email=${reasons.cloudflare_email}`
   );
 
   async function recordAuthAlert(reason: GmailAuthExpiryReason | null): Promise<void> {
@@ -248,8 +240,7 @@ function getBackupFailureReason(error: unknown): string {
   if (
     error instanceof GmailApiError ||
     error instanceof GmailAuthError ||
-    error instanceof CloudflareEmailFallbackError ||
-    error instanceof ResendFallbackError
+    error instanceof CloudflareEmailFallbackError
   ) {
     return error.reason;
   }
@@ -261,7 +252,6 @@ async function recordFallbackAlertAttempt(params: {
   env: Env;
   processingId: string;
   parsed: ParsedEmailForProcessing;
-  provider: "cloudflare_email" | "resend";
   gmailReason: string;
   state: ProcessingState;
 }): Promise<void> {
@@ -274,7 +264,6 @@ async function recordFallbackAlertAttempt(params: {
 
   const previousAttempts = params.state.fallback_alert_attempts ?? 0;
   const alert = await sendFallbackBackupAlert(params.env, params.parsed, {
-    provider: params.provider,
     gmailReason: params.gmailReason
   });
 
