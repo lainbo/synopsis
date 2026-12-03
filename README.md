@@ -1,17 +1,17 @@
 # Synopsis
 
-将域名邮件完整备份到 Gmail，并在 Telegram 私聊中接收中文摘要。运行在 Cloudflare Workers 上，支持通用 OpenAI 兼容接口、OpenRouter 和 Gemini。
+将域名邮件完整备份到 Gmail，并通过 Telegram 私聊或 Discord 私信（二选一）接收中文摘要。运行在 Cloudflare Workers 上，支持通用 OpenAI 兼容接口、OpenRouter 和 Gemini。
 
 ## 功能
 
 - 通过 Gmail API 直接保存原始 MIME，包括邮件头、正文和附件。
-- Telegram 提供中文摘要、验证码复制和可读正文查看。点「原文」后可再点「返回摘要」重新生成。
-- Gmail 主备份成功时，可在本人 Bot 私聊中将对应 Gmail 副本移入垃圾箱并删除 Telegram 消息。
-- 可选：直接发到 Gmail 的邮件经 Pub/Sub 推送后，同样生成摘要、通知同一个 Bot，并可将 Gmail 中的这封邮件移入垃圾箱；可同时监听多个 Gmail 账号。
+- 通知渠道支持 Telegram 私聊或 Discord 私信二选一（由 `NOTIFICATION_PROVIDER` 指定），提供中文摘要、验证码显示和可读正文查看；点「原文」后可再点「返回摘要」重新生成。
+- Gmail 主备份成功时，可在本人 Bot 私聊/私信中将对应 Gmail 副本移入垃圾箱并删除通知消息。
+- 可选：直接发到 Gmail 的邮件经 Pub/Sub 推送后，同样生成摘要、通知所选渠道的 Bot，并可将 Gmail 中的这封邮件移入垃圾箱；可同时监听多个 Gmail 账号。
 - Gmail 备份失败时，通过 Cloudflare Email Sending 发送带 `original.eml` 附件的兜底邮件。
-- AI 或 Telegram 失败不影响已经完成的原件备份；定时任务每 5 分钟按状态补发通知和告警，启用 Gmail 直收时同时续期监听。
+- AI 或通知渠道失败不影响已经完成的原件备份；定时任务每 5 分钟按状态补发通知和告警，启用 Gmail 直收时同时续期监听。
 
-项目面向个人使用：Gmail 主备份写入一个账号，直收通知可监听多个 Gmail 账号，Telegram 仅支持本人私聊。正文缓存和消息映射默认保存 7 天，完整邮件保存在备份邮箱。
+项目面向个人使用：Gmail 主备份写入一个账号，直收通知可监听多个 Gmail 账号，Telegram 与 Discord 仅支持本人私聊/私信。正文缓存和消息映射默认保存 7 天，完整邮件保存在备份邮箱。
 
 ## 工作方式
 
@@ -21,7 +21,7 @@ flowchart TD
     B --> C[Gmail API 写入原件]
     C -- 失败 --> D[尝试 Cloudflare Email Sending 兜底]
     D -- 失败 --> E[记录失败、尝试告警并让邮件处理报错]
-    C -- 成功 --> F[生成 AI 摘要并通知 Telegram]
+    C -- 成功 --> F[生成 AI 摘要并通知所选渠道 Telegram 或 Discord]
     D -- 接受兜底发送 --> F
     F -- 通知失败 --> G[KV 记录状态，Cron 按重试上限补发]
 
@@ -45,12 +45,12 @@ Gmail 主备份使用 `users.messages.insert`，写入 OAuth 授权账号。兜�
 |---|---|---|
 | 必需 | 接入 Cloudflare 的域名，以及 Email Routing、Workers 和 KV | 接收邮件、运行程序、保存状态和缓存 |
 | 必需 | Gmail 账号及自己的 Google OAuth 客户端 | 保存原始邮件 |
-| 必需 | Telegram Bot 和本人私聊 ID | 接收摘要、操作邮件 |
+| 二选一 | Telegram Bot 与本人私聊 ID，或 Discord 应用/Bot 与本人用户 ID | 接收摘要、操作邮件，只需申请所选渠道 |
 | 三选一 | 通用 OpenAI 兼容服务、OpenRouter 或 Gemini 的密钥和模型 | 生成摘要，只需申请所选服务 |
 | 可选兜底 | Cloudflare Email Sending 的已验证发件域名 | Gmail 失败后的兜底发送 |
 | 可选 | 关联结算账号的 Google Cloud 项目及 Pub/Sub | Gmail 直收邮件的摘要通知 |
 
-可以先配置 Gmail、Telegram 和一种 AI 服务。正式收信建议配置 Cloudflare Email Sending 兜底；未配置时，Gmail 失败会导致本次原件备份失败。
+可以先配置 Gmail、一种通知渠道（Telegram 或 Discord）和一种 AI 服务。正式收信建议配置 Cloudflare Email Sending 兜底；未配置时，Gmail 失败会导致本次原件备份失败。
 
 各服务的费用、配额和地区可用性由服务商决定。邮件内容会发送到这些服务，详见 [隐私说明](docs/privacy.md)。
 
@@ -58,7 +58,7 @@ Gmail 主备份使用 `users.messages.insert`，写入 OAuth 授权账号。兜�
 
 配置分为四组，按顺序填写即可：
 
-1. **基础必填**：Gmail 的 3 项授权信息、Telegram 的 3 项配置，以及 KV 绑定。
+1. **基础与通知二选一**：Gmail 的 3 项授权信息、所选通知渠道（`NOTIFICATION_PROVIDER` 选 `telegram` 或 `discord`）的 3 项配置，以及 KV 绑定。
 2. **AI 三选一**：填写所选供应商的模型和 API key；另外两家无需申请或填写。
 3. **邮件兜底**：按需配置 Cloudflare Email Sending，正式收信建议配置。
 4. **可选参数**：Base URL、提示词、解析大小和重试次数等，一般可用默认值。使用其他 OpenAI 兼容服务时，需要填写该服务的 Base URL。
@@ -83,33 +83,41 @@ pnpm exec wrangler kv namespace create MAIL_KV --preview
 | 配置内容 | 本地开发 | 生产部署 |
 |---|---|---|
 | 账号信息、API key、webhook 密钥、兜底邮箱地址 | 填写 `.dev.vars` 对应项 | 使用 `pnpm exec wrangler secret put 变量名` 交互写入 |
-| AI 模式、模型及可选参数 | `wrangler.jsonc` 的 `vars` | 随 `wrangler.jsonc` 部署 |
+| 通知渠道、AI 模式、模型及可选参数 | `wrangler.jsonc` 的 `vars` | 随 `wrangler.jsonc` 部署 |
 | KV、Cloudflare 发信绑定 | `wrangler.jsonc` 对应绑定项 | 随 `wrangler.jsonc` 部署 |
 
-### 1. 基础必填：Gmail 和 Telegram
+### 1. 基础必填与通知二选一：Gmail + Telegram / Discord
 
-先完成 [Gmail OAuth 设置](docs/gmail-oauth-setup.md) 和 [Telegram Bot 设置](docs/telegram-setup.md)，准备以下 6 项配置：
+先完成 [Gmail OAuth 设置](docs/gmail-oauth-setup.md)，再在 `wrangler.jsonc` 的 `vars` 中设置 `NOTIFICATION_PROVIDER`（`telegram` 默认，或 `discord`），并按所选渠道完成 [Telegram Bot 设置](docs/telegram-setup.md) 或 [Discord 私信设置](docs/discord-setup.md)（只填所选渠道，另一渠道无需申请）：
 
-| 必填变量 | 填什么 |
-|---|---|
-| `GMAIL_CLIENT_ID` | 自己的 Google OAuth 客户端 ID |
-| `GMAIL_CLIENT_SECRET` | 同一个 OAuth 客户端的密钥 |
-| `GMAIL_REFRESH_TOKEN` | 授权备份 Gmail 账号后取得的 refresh token |
-| `TG_BOT_TOKEN` | BotFather 创建 Bot 后给出的 token |
-| `TG_CHAT_ID` | 本人的正整数私聊 ID；先向 Bot 发送 `/start` |
-| `TG_WEBHOOK_SECRET` | 自行生成的随机字符串，只用字母、数字、下划线或短横线；注册 webhook 时使用同一个值 |
+| 变量 | 适用范围 | 填什么 |
+|---|---|---|
+| `GMAIL_CLIENT_ID` | Gmail 必填 | 自己的 Google OAuth 客户端 ID |
+| `GMAIL_CLIENT_SECRET` | Gmail 必填 | 同一个 OAuth 客户端的密钥 |
+| `GMAIL_REFRESH_TOKEN` | Gmail 必填 | 授权备份 Gmail 账号后取得的 refresh token |
+| `TG_BOT_TOKEN` | `NOTIFICATION_PROVIDER=telegram` | BotFather 创建 Bot 后给出的 token |
+| `TG_CHAT_ID` | `NOTIFICATION_PROVIDER=telegram` | 本人的正整数私聊 ID；先向 Bot 发送 `/start` |
+| `TG_WEBHOOK_SECRET` | `NOTIFICATION_PROVIDER=telegram` | 自行生成的随机字符串，只用字母、数字、下划线或短横线；注册 webhook 时使用同一个值 |
+| `DISCORD_BOT_TOKEN` | `NOTIFICATION_PROVIDER=discord` | Discord 开发者门户生成的 Bot token |
+| `DISCORD_USER_ID` | `NOTIFICATION_PROVIDER=discord` | 本人的正整数 Discord 用户 ID；Bot 需加入一个与本人共处的个人服务器以发起私信 |
+| `DISCORD_PUBLIC_KEY` | `NOTIFICATION_PROVIDER=discord` | Discord 开发者门户 General Information 页的 64 位十六进制公钥 |
 
 Gmail OAuth 应用长期使用时应检查发布状态；External + Testing 下，本项目所需权限的 refresh token 通常在 7 天后过期。
 
-本地开发填写 `.dev.vars` 的「基础必填」组。生产部署依次执行：
+本地开发填写 `.dev.vars` 对应项。生产部署写入 Gmail 与所选通知渠道的 3 项密钥：
 
 ```bash
 pnpm exec wrangler secret put GMAIL_CLIENT_ID
 pnpm exec wrangler secret put GMAIL_CLIENT_SECRET
 pnpm exec wrangler secret put GMAIL_REFRESH_TOKEN
+# 选 Telegram（默认）时写入：
 pnpm exec wrangler secret put TG_BOT_TOKEN
 pnpm exec wrangler secret put TG_CHAT_ID
 pnpm exec wrangler secret put TG_WEBHOOK_SECRET
+# 选 Discord（vars 中设 NOTIFICATION_PROVIDER="discord"）时改为写入：
+# pnpm exec wrangler secret put DISCORD_BOT_TOKEN
+# pnpm exec wrangler secret put DISCORD_USER_ID
+# pnpm exec wrangler secret put DISCORD_PUBLIC_KEY
 ```
 
 首次使用 `secret put` 时，如果提示创建尚不存在的同名 Worker，可以创建；后续部署会上传完整程序。
@@ -169,7 +177,7 @@ pnpm exec wrangler secret put CF_EMAIL_FROM
 
 ### 4. 可选参数：默认可不填
 
-`SUMMARY_PROMPT` 默认使用内置中文提示词，`MAX_PARSE_BYTES` 默认 10 MiB，`CRON_LOCK_TTL_SECONDS` 默认 240 秒，`TELEGRAM_RETRY_LIMIT` 默认 3。需要调整时再加入 `wrangler.jsonc` 的 `vars`，完整默认值见 [共用配置](docs/ai-maintenance/configuration-and-secrets.md#共用配置)。
+`SUMMARY_PROMPT` 默认使用内置中文提示词，`MAX_PARSE_BYTES` 默认 10 MiB，`CRON_LOCK_TTL_SECONDS` 默认 240 秒，`NOTIFICATION_RETRY_LIMIT` 默认 3。需要调整时再加入 `wrangler.jsonc` 的 `vars`，完整默认值见 [共用配置](docs/ai-maintenance/configuration-and-secrets.md#共用配置)。
 
 有些服务只接受 Gmail 地址时，可以开启 Gmail 直收通知：Gmail 过滤器给直收邮件加标签，Pub/Sub 推送到 Worker 后生成摘要。需要设置 `GMAIL_DIRECT_TOPIC`、`GMAIL_DIRECT_LABEL` 和 Secret `GMAIL_DIRECT_PUSH_SECRET`；监听更多 Gmail 账号时，每个账号再补一组带编号的 `GMAIL_REFRESH_TOKEN_2`、`GMAIL_DIRECT_LABEL_2` 等。步骤见 [Gmail 直收通知](docs/gmail-direct-setup.md)。
 
@@ -187,18 +195,18 @@ pnpm run deploy
 
 部署后完成以下设置：
 
-1. 按 [Telegram 设置](docs/telegram-setup.md#注册-webhook) 注册 webhook，地址为 `https://<你的 Worker 地址>/telegram/webhook`，`secret_token` 与生产 `TG_WEBHOOK_SECRET` 保持一致。
+1. 按所选 `NOTIFICATION_PROVIDER` 完成端点绑定：选 `telegram` 时按 [Telegram 设置](docs/telegram-setup.md#注册-webhook) 注册 `https://<你的 Worker 地址>/telegram/webhook`；选 `discord` 时按 [Discord 设置](docs/discord-setup.md#配置交互端点-url) 注册 `https://<你的 Worker 地址>/discord/interactions`。
 2. 在 Cloudflare Email Routing 中，将指定地址或 catch-all 设置为发送到这个 Worker。
 3. 访问 `https://<你的 Worker 地址>/health`，确认 HTTP 入口有响应。
-4. 发送普通邮件和带附件邮件，确认 Gmail 原件、Telegram 摘要、点「原文」后能查看正文并「返回摘要」，附件能在 Gmail 中查看。
+4. 发送普通邮件和带附件邮件，确认 Gmail 原件、所选渠道的摘要通知、点「原文」后能查看正文并「返回摘要」，附件能在 Gmail 中查看。
 
-`/health` 只证明程序在响应，不表示 KV、发信绑定或外部账号可用。真实收信才能验证备份和 Telegram。删除按钮只在 Gmail 主备份成功或来自 Gmail 直收时出现，会将 Gmail 中对应的邮件移入垃圾箱，请只用测试邮件验证。
+`/health` 只证明程序在响应，不表示 KV、发信绑定或外部账号可用。真实收信才能验证备份和通知渠道。删除按钮只在 Gmail 主备份成功或来自 Gmail 直收时出现，会将 Gmail 中对应的邮件移入垃圾箱，请只用测试邮件验证。
 
 ## 使用限制
 
-- Telegram 原文显示可读文本，长内容会截断；完整排版和附件在 Gmail 中查看。
-- “返回摘要”会按当前配置重新调用 AI，只改当前 Telegram 消息，不更新 KV 缓存，可能产生额外费用。
-- 缓存到期和 Telegram 自身的删除时限会影响按钮操作。
+- Telegram 与 Discord 原文显示可读文本，长内容会截断；完整排版和附件在 Gmail 中查看。
+- “返回摘要”会按当前配置重新调用 AI，只改当前渠道的那条消息，不更新 KV 缓存，可能产生额外费用。
+- 缓存到期和各平台自身的消息限制会影响按钮操作。
 - 大邮件受 Worker 内存、执行时间和供应商附件限制约束；`MAX_PARSE_BYTES` 只控制解析大小。
 - 邮件到达 Worker 前的拒收或路由问题，需要在 Cloudflare 控制台排查。
 

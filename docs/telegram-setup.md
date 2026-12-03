@@ -2,6 +2,8 @@
 
 项目只允许本人和 Bot 的私聊。回调同时检查 webhook secret、`chat.type=private`、目标 chat ID、点击者 ID 和消息映射。群聊、频道和其他用户不能查看邮件或执行删除。
 
+通知渠道采用二选一模式：`NOTIFICATION_PROVIDER` 默认为 `telegram`；如改为 `discord`，摘要与告警将切换至 [Discord 私信](discord-setup.md)。
+
 ## Bot 与本人 ID
 
 1. 在 Telegram 的官方 BotFather 创建 Bot，安全保存 token。

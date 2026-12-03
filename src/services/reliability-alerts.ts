@@ -2,21 +2,38 @@ import { GmailAuthError } from "./gmail-auth";
 import { GmailApiError } from "./gmail-api";
 import type { EmailCacheMetadata } from "./email-cache";
 import type { ParsedEmailForProcessing } from "./mime-parser";
-import { gmailAccountVar, TELEGRAM_RETRY_DELAY_MS } from "./config";
+import {
+  getNotificationProvider,
+  gmailAccountVar,
+  parseNotificationProvider,
+  TELEGRAM_RETRY_DELAY_MS
+} from "./config";
+import {
+  buildDiscordTrashRetryComponents,
+  sendDiscordMessage
+} from "./discord";
 import {
   buildTrashRetryKeyboard,
   sendTelegramMessage,
-  TelegramError,
-  type TelegramMessageOptions
+  TelegramError
 } from "./telegram";
 import type { Env } from "../types";
 
 export const GMAIL_AUTH_ALERT_KEY = "gmail:auth_alert";
 
 const CRITICAL_ALERT_TIMEOUT_MS = 2500;
+export const GMAIL_TRASH_RETRY_TEXT = "Gmail 邮件处理失败，消息已保留，请稍后重试";
 
 export type ReliabilityAlertResult =
+  | { ok: true }
+  | { ok: false; reason: string };
+
+export type TelegramTrashAlertResult =
   | { ok: true; messageId: number }
+  | { ok: false; reason: string };
+
+export type DiscordTrashAlertResult =
+  | { ok: true; messageId: string; channelId: string }
   | { ok: false; reason: string };
 
 export type GmailAuthExpiryReason = "invalid_grant" | "gmail_401_after_refresh";
@@ -137,11 +154,12 @@ export async function sendGmailDirectWatchAlert(
   account: string,
   error: unknown
 ): Promise<ReliabilityAlertResult> {
+  const providerLabel = parseNotificationProvider(env) === "discord" ? "Discord" : "Telegram";
   const text = [
     `Gmail 直收监听续期失败（账号 ${account}）`,
     "",
     `原因: ${getAlertErrorReason(error)}`,
-    "现有监听到期前仍会推送；持续失败到期后，直接发到 Gmail 的邮件不再通知到 Telegram，域名邮件不受影响。",
+    `现有监听到期前仍会推送；持续失败到期后，直接发到 Gmail 的邮件不再通知到 ${providerLabel}，域名邮件不受影响。`,
     `请检查 ${gmailAccountVar("GMAIL_REFRESH_TOKEN", account)} 授权、GMAIL_DIRECT_TOPIC、${gmailAccountVar("GMAIL_DIRECT_LABEL", account)} 和 Pub/Sub 主题授权。`
   ].join("\n");
 
@@ -165,18 +183,40 @@ export async function sendGmailTrashFailedAlert(
   env: Env,
   metadata: EmailCacheMetadata | undefined,
   error: unknown
-): Promise<ReliabilityAlertResult> {
+): Promise<TelegramTrashAlertResult> {
   const text = [
-    "Gmail 邮件移入垃圾箱失败",
-    "",
-    `发件人: ${metadata?.from || "(未知发件人)"}`,
-    `收件人: ${formatRecipients(metadata?.to ?? [])}`,
-    `主题: ${metadata?.subject || "(无主题)"}`,
-    `原因: ${getAlertErrorReason(error)}`,
+    ...buildGmailTrashFailedHeaderLines(metadata, error),
     "Telegram 通知已删除，邮件仍在 Gmail 中。点「🗑 重试删除」再试一次，也可以到 Gmail 中手动删除。"
   ].join("\n");
 
-  return sendAlertText(env, text, { replyMarkup: buildTrashRetryKeyboard() });
+  try {
+    const result = await sendTelegramMessage(env, text, {
+      replyMarkup: buildTrashRetryKeyboard()
+    });
+    return { ok: true, messageId: result.messageId };
+  } catch (err) {
+    return { ok: false, reason: getAlertErrorReason(err) };
+  }
+}
+
+export async function sendDiscordGmailTrashFailedAlert(
+  env: Env,
+  metadata: EmailCacheMetadata | undefined,
+  error: unknown
+): Promise<DiscordTrashAlertResult> {
+  const text = [
+    ...buildGmailTrashFailedHeaderLines(metadata, error),
+    "Discord 通知已删除，邮件仍在 Gmail 中。点「🗑 重试删除」再试一次，也可以到 Gmail 中手动删除。"
+  ].join("\n");
+
+  try {
+    const result = await sendDiscordMessage(env, text, {
+      components: buildDiscordTrashRetryComponents()
+    });
+    return { ok: true, messageId: result.messageId, channelId: result.channelId };
+  } catch (err) {
+    return { ok: false, reason: getAlertErrorReason(err) };
+  }
 }
 
 export function classifyGmailAuthExpiryReason(
@@ -279,6 +319,24 @@ export function isRetryDue(nextRetryAt: string | undefined, now: Date): boolean 
   return nextRetryMs <= now.getTime();
 }
 
+export async function sendAlertText(
+  env: Env,
+  text: string,
+  options: { timeoutMs?: number } = {}
+): Promise<ReliabilityAlertResult> {
+  try {
+    const provider = getNotificationProvider(env);
+    if (provider === "discord") {
+      await sendDiscordMessage(env, text, { timeoutMs: options.timeoutMs });
+    } else {
+      await sendTelegramMessage(env, text, { timeoutMs: options.timeoutMs });
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, reason: getAlertErrorReason(error) };
+  }
+}
+
 async function sendGmailAuthAlert(
   env: Env,
   reason: GmailAuthExpiryReason
@@ -294,18 +352,18 @@ async function sendGmailAuthAlert(
   );
 }
 
-async function sendAlertText(
-  env: Env,
-  text: string,
-  options: TelegramMessageOptions = {}
-): Promise<ReliabilityAlertResult> {
-  try {
-    const result = await sendTelegramMessage(env, text, options);
-
-    return { ok: true, messageId: result.messageId };
-  } catch (error) {
-    return { ok: false, reason: getAlertErrorReason(error) };
-  }
+function buildGmailTrashFailedHeaderLines(
+  metadata: EmailCacheMetadata | undefined,
+  error: unknown
+): string[] {
+  return [
+    "Gmail 邮件移入垃圾箱失败",
+    "",
+    `发件人: ${metadata?.from || "(未知发件人)"}`,
+    `收件人: ${formatRecipients(metadata?.to ?? [])}`,
+    `主题: ${metadata?.subject || "(无主题)"}`,
+    `原因: ${getAlertErrorReason(error)}`
+  ];
 }
 
 function getAlertErrorReason(error: unknown): string {

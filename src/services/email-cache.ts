@@ -30,6 +30,16 @@ export interface MessageMapping {
   createdAt: string;
 }
 
+export interface DiscordMessageMapping {
+  emailId: string;
+  channelId: string;
+  userId: string;
+  messageId: string;
+  gmailMessageId?: string;
+  gmailAccount?: string;
+  createdAt: string;
+}
+
 export interface CreateEmailCacheEntryInput {
   emailId: string;
   parsed: ParsedEmailForProcessing;
@@ -136,4 +146,38 @@ export async function deleteMessageMapping(
   messageId: number
 ): Promise<void> {
   await kv.delete(`msgmap:${messageId}`);
+}
+
+export async function putDiscordMessageMapping(
+  kv: KVNamespace,
+  messageId: string,
+  mapping: DiscordMessageMapping
+): Promise<void> {
+  await putKvValue(kv, `msgmap:discord:${messageId}`, JSON.stringify(mapping), {
+    expirationTtl: EMAIL_CACHE_TTL_SECONDS
+  });
+}
+
+export async function getDiscordMessageMapping(
+  kv: KVNamespace,
+  messageId: string
+): Promise<DiscordMessageMapping | null> {
+  const stored = await kv.get(`msgmap:discord:${messageId}`);
+
+  if (!stored) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(stored) as DiscordMessageMapping;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteDiscordMessageMapping(
+  kv: KVNamespace,
+  messageId: string
+): Promise<void> {
+  await kv.delete(`msgmap:discord:${messageId}`);
 }

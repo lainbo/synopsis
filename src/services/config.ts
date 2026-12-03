@@ -1,5 +1,6 @@
 import type { Env } from "../types";
 
+export type NotificationProvider = "telegram" | "discord";
 export type SummaryProvider = "openai" | "openrouter" | "gemini";
 
 export function getRequiredEnv(env: Env, key: keyof Env): string {
@@ -10,6 +11,31 @@ export function getRequiredEnv(env: Env, key: keyof Env): string {
   }
 
   return value.trim();
+}
+
+class NotificationProviderError extends Error {
+  readonly reason = "notification_provider_invalid";
+
+  constructor() {
+    super("Invalid NOTIFICATION_PROVIDER");
+    this.name = "NotificationProviderError";
+  }
+}
+
+export function parseNotificationProvider(env: Env): NotificationProvider | undefined {
+  const value = env.NOTIFICATION_PROVIDER?.trim().toLowerCase() || "telegram";
+
+  return value === "telegram" || value === "discord" ? value : undefined;
+}
+
+export function getNotificationProvider(env: Env): NotificationProvider {
+  const provider = parseNotificationProvider(env);
+
+  if (!provider) {
+    throw new NotificationProviderError();
+  }
+
+  return provider;
 }
 
 export function getSummaryProvider(env: Env): SummaryProvider {
@@ -52,21 +78,31 @@ export function getApiBaseUrl(value: string | undefined, defaultUrl: string): st
   return base;
 }
 
+export const POSITIVE_ID_PATTERN = /^[1-9]\d*$/;
+
 export function getTelegramChatId(env: Env): string {
   const id = getRequiredEnv(env, "TG_CHAT_ID");
-  if (!/^[1-9]\d*$/.test(id)) {
+  if (!POSITIVE_ID_PATTERN.test(id)) {
     throw new Error("TG_CHAT_ID must be the owner's positive private chat ID");
+  }
+  return id;
+}
+
+export function getDiscordUserId(env: Env): string {
+  const id = getRequiredEnv(env, "DISCORD_USER_ID");
+  if (!POSITIVE_ID_PATTERN.test(id)) {
+    throw new Error("DISCORD_USER_ID must be the owner's positive snowflake ID");
   }
   return id;
 }
 
 export const TELEGRAM_RETRY_DELAY_MS = 5 * 60 * 1000;
 
-const DEFAULT_TELEGRAM_RETRY_LIMIT = 3;
+const DEFAULT_NOTIFICATION_RETRY_LIMIT = 3;
 const DEFAULT_MAX_PARSE_BYTES = 10485760;
 
-export function getTelegramRetryLimit(env: Env): number {
-  return parsePositiveInteger(env.TELEGRAM_RETRY_LIMIT, DEFAULT_TELEGRAM_RETRY_LIMIT);
+export function getNotificationRetryLimit(env: Env): number {
+  return parsePositiveInteger(env.NOTIFICATION_RETRY_LIMIT, DEFAULT_NOTIFICATION_RETRY_LIMIT);
 }
 
 export function getMaxParseBytes(env: Env): number {

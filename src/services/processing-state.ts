@@ -27,6 +27,7 @@ export interface ProcessingState {
   summary_privacy_downgraded?: boolean;
   summary_fallback_model_used?: boolean;
   summary_model?: string;
+  email_id?: string;
   telegram_done?: boolean;
   telegram_done_at?: string;
   telegram_error?: string;
@@ -37,6 +38,21 @@ export interface ProcessingState {
   telegram_last_attempt_at?: string;
   telegram_next_retry_at?: string;
   telegram_stage?:
+    | "email_cache_failed"
+    | "send_message_failed"
+    | "message_sent_mapping_failed"
+    | "message_sent_state_failed"
+    | "done";
+  discord_done?: boolean;
+  discord_done_at?: string;
+  discord_error?: string;
+  discord_message_id?: string;
+  discord_channel_id?: string;
+  discord_variant?: "summary" | "summary_placeholder";
+  discord_attempts?: number;
+  discord_last_attempt_at?: string;
+  discord_next_retry_at?: string;
+  discord_stage?:
     | "email_cache_failed"
     | "send_message_failed"
     | "message_sent_mapping_failed"

@@ -1,6 +1,10 @@
 import { getEmailCacheRecord } from "./email-cache";
 import type { ParsedEmailForProcessing } from "./mime-parser";
-import { notifyEmailSummary } from "./notification-orchestrator";
+import {
+  getSafeNotificationProvider,
+  notifyEmailSummary,
+  resolveStateEmailId
+} from "./notification-orchestrator";
 import {
   mergeProcessingState,
   loadProcessingState,
@@ -10,11 +14,15 @@ import {
   isRetryDue,
   retryGmailAuthAlert,
   sanitizeAlertReason,
+  sendAlertText,
   sendCriticalBackupAlert,
   sendFallbackBackupAlert
 } from "./reliability-alerts";
-import { sendTelegramMessage } from "./telegram";
-import { getTelegramRetryLimit, TELEGRAM_RETRY_DELAY_MS } from "./config";
+import {
+  getNotificationRetryLimit,
+  TELEGRAM_RETRY_DELAY_MS,
+  type NotificationProvider
+} from "./config";
 import type { Env } from "../types";
 import { logError } from "../utils/logging";
 
@@ -30,7 +38,7 @@ export async function runTelegramCompensation(
   options: RunTelegramCompensationOptions = {}
 ): Promise<void> {
   const now = options.now ?? new Date();
-  const retryLimit = getTelegramRetryLimit(env);
+  const retryLimit = getNotificationRetryLimit(env);
 
   await compensateProcessingStates(env, now, retryLimit);
   await retryGmailAuthAlert(env, { now, retryLimit });
@@ -41,6 +49,7 @@ async function compensateProcessingStates(
   now: Date,
   retryLimit: number
 ): Promise<void> {
+  const provider = getSafeNotificationProvider(env);
   let cursor: string | undefined;
 
   do {
@@ -53,7 +62,7 @@ async function compensateProcessingStates(
       const processingId = key.name.slice(PROCESSING_PREFIX.length);
       try {
         const state = await loadProcessingState(env.MAIL_KV, processingId);
-        await compensateProcessingState(env, processingId, state, now, retryLimit);
+        await compensateProcessingState(env, provider, processingId, state, now, retryLimit);
       } catch (error) {
         logError("telegram_compensation_state_failed", error, { processingId });
       }
@@ -65,14 +74,19 @@ async function compensateProcessingStates(
 
 async function compensateProcessingState(
   env: Env,
+  provider: NotificationProvider,
   processingId: string,
   state: ProcessingState,
   now: Date,
   retryLimit: number
 ): Promise<void> {
-  await compensateTelegramNotification(env, processingId, state, now, retryLimit);
-  await compensateFallbackAlert(env, processingId, state, now, retryLimit);
-  await compensateCriticalBackupAlert(env, processingId, state, now, retryLimit);
+  if (provider === "discord") {
+    await compensateDiscordNotification(env, processingId, state, now, retryLimit);
+  } else {
+    await compensateTelegramNotification(env, processingId, state, now, retryLimit);
+  }
+  await compensateFallbackAlert(env, provider, processingId, state, now, retryLimit);
+  await compensateCriticalBackupAlert(env, provider, processingId, state, now, retryLimit);
 }
 
 async function compensateTelegramNotification(
@@ -89,7 +103,7 @@ async function compensateTelegramNotification(
   const attempts = state.telegram_attempts ?? 0;
 
   if (attempts >= retryLimit) {
-    await sendFinalFailureAlert(env, {
+    await sendFinalFailureAlert(env, "telegram", {
       processingId,
       category: "telegram",
       reason: state.telegram_error,
@@ -102,7 +116,8 @@ async function compensateTelegramNotification(
     return;
   }
 
-  if (!state.telegram_email_id) {
+  const emailId = resolveStateEmailId(state);
+  if (!emailId) {
     await recordTelegramFailure(env, processingId, state, {
       now,
       retryLimit,
@@ -112,7 +127,7 @@ async function compensateTelegramNotification(
   }
 
   const messageSent = typeof state.telegram_message_id === "number";
-  const cached = messageSent ? null : await getEmailCacheRecord(env.MAIL_KV, state.telegram_email_id);
+  const cached = messageSent ? null : await getEmailCacheRecord(env.MAIL_KV, emailId);
 
   if (!messageSent && !cached) {
     await recordTelegramFailure(env, processingId, state, {
@@ -133,7 +148,70 @@ async function compensateTelegramNotification(
       ...cached?.metadata,
       text: cached?.text ?? ""
     },
-    cache: cached ? { emailId: state.telegram_email_id, record: cached } : undefined
+    cache: cached ? { emailId, record: cached } : undefined
+  });
+}
+
+async function compensateDiscordNotification(
+  env: Env,
+  processingId: string,
+  state: ProcessingState,
+  now: Date,
+  retryLimit: number
+): Promise<void> {
+  if (state.backup_done !== true || state.discord_done !== false) {
+    return;
+  }
+
+  const attempts = state.discord_attempts ?? 0;
+
+  if (attempts >= retryLimit) {
+    await sendFinalFailureAlert(env, "discord", {
+      processingId,
+      category: "discord",
+      reason: state.discord_error,
+      retryLimit
+    });
+    return;
+  }
+
+  if (!isRetryDue(state.discord_next_retry_at, now)) {
+    return;
+  }
+
+  const emailId = resolveStateEmailId(state);
+  if (!emailId) {
+    await recordDiscordFailure(env, processingId, state, {
+      now,
+      retryLimit,
+      reason: "email_id_missing"
+    });
+    return;
+  }
+
+  const messageSent = Boolean(state.discord_message_id && state.discord_channel_id);
+  const cached = messageSent ? null : await getEmailCacheRecord(env.MAIL_KV, emailId);
+
+  if (!messageSent && !cached) {
+    await recordDiscordFailure(env, processingId, state, {
+      now,
+      retryLimit,
+      reason: "email_cache_missing"
+    });
+    return;
+  }
+
+  await notifyEmailSummary({
+    env,
+    processingId,
+    state,
+    retryLimit,
+    parsed: {
+      ...buildParsedFromState(state),
+      ...cached?.metadata,
+      text: cached?.text ?? ""
+    },
+    cache: cached ? { emailId, record: cached } : undefined
   });
 }
 
@@ -158,7 +236,7 @@ async function recordTelegramFailure(
   });
 
   if (nextAttempts >= input.retryLimit) {
-    await sendFinalFailureAlert(env, {
+    await sendFinalFailureAlert(env, "telegram", {
       processingId,
       category: "telegram",
       reason: input.reason,
@@ -167,8 +245,39 @@ async function recordTelegramFailure(
   }
 }
 
+async function recordDiscordFailure(
+  env: Env,
+  processingId: string,
+  state: ProcessingState,
+  input: { now: Date; retryLimit: number; reason: string }
+): Promise<void> {
+  const nextAttempts = (state.discord_attempts ?? 0) + 1;
+
+  await mergeProcessingState(env.MAIL_KV, processingId, {
+    discord_done: false,
+    discord_stage: state.discord_stage ?? "send_message_failed",
+    discord_error: sanitizeAlertReason(input.reason),
+    discord_attempts: nextAttempts,
+    discord_last_attempt_at: input.now.toISOString(),
+    discord_next_retry_at:
+      nextAttempts < input.retryLimit
+        ? new Date(input.now.getTime() + TELEGRAM_RETRY_DELAY_MS).toISOString()
+        : undefined
+  });
+
+  if (nextAttempts >= input.retryLimit) {
+    await sendFinalFailureAlert(env, "discord", {
+      processingId,
+      category: "discord",
+      reason: input.reason,
+      retryLimit: input.retryLimit
+    });
+  }
+}
+
 async function compensateFallbackAlert(
   env: Env,
+  provider: NotificationProvider,
   processingId: string,
   state: ProcessingState,
   now: Date,
@@ -181,7 +290,7 @@ async function compensateFallbackAlert(
   const attempts = state.fallback_alert_attempts ?? 0;
 
   if (attempts >= retryLimit) {
-    await sendFinalFailureAlert(env, {
+    await sendFinalFailureAlert(env, provider, {
       processingId,
       category: "fallback_alert",
       reason: state.fallback_alert_error,
@@ -207,7 +316,7 @@ async function compensateFallbackAlert(
   });
 
   if (!alert.ok && nextAttempts >= retryLimit) {
-    await sendFinalFailureAlert(env, {
+    await sendFinalFailureAlert(env, provider, {
       processingId,
       category: "fallback_alert",
       reason: alert.reason,
@@ -218,6 +327,7 @@ async function compensateFallbackAlert(
 
 async function compensateCriticalBackupAlert(
   env: Env,
+  provider: NotificationProvider,
   processingId: string,
   state: ProcessingState,
   now: Date,
@@ -230,7 +340,7 @@ async function compensateCriticalBackupAlert(
   const attempts = state.critical_backup_alert_attempts ?? 0;
 
   if (attempts >= retryLimit) {
-    await sendFinalFailureAlert(env, {
+    await sendFinalFailureAlert(env, provider, {
       processingId,
       category: "critical_backup_alert",
       reason: state.critical_backup_alert_error,
@@ -258,7 +368,7 @@ async function compensateCriticalBackupAlert(
   });
 
   if (!alert.ok && nextAttempts >= retryLimit) {
-    await sendFinalFailureAlert(env, {
+    await sendFinalFailureAlert(env, provider, {
       processingId,
       category: "critical_backup_alert",
       reason: alert.reason,
@@ -269,6 +379,7 @@ async function compensateCriticalBackupAlert(
 
 async function sendFinalFailureAlert(
   env: Env,
+  provider: NotificationProvider,
   input: {
     processingId: string;
     category: string;
@@ -276,33 +387,39 @@ async function sendFinalFailureAlert(
     retryLimit: number;
   }
 ): Promise<void> {
-  const dedupeKey = `telegram-compensation:final:${input.processingId}:${input.category}`;
+  const dedupeKey =
+    provider === "discord"
+      ? `discord-compensation:final:${input.processingId}:${input.category}`
+      : `telegram-compensation:final:${input.processingId}:${input.category}`;
 
   if ((await env.MAIL_KV.get(dedupeKey)) !== null) {
     return;
   }
 
-  try {
-    await sendTelegramMessage(
-      env,
-      [
-        "Telegram 补偿最终失败",
-        "",
-        `类别: ${sanitizeAlertReason(input.category)}`,
-        `处理ID: ${sanitizeAlertReason(input.processingId)}`,
-        `原因: ${sanitizeAlertReason(input.reason)}`,
-        `上限: ${input.retryLimit}`
-      ].join("\n")
-    );
-    await env.MAIL_KV.put(dedupeKey, "1", {
-      expirationTtl: FINAL_ALERT_TTL_SECONDS
-    });
-  } catch (error) {
-    logError("telegram_compensation_final_alert_failed", error, {
+  const title = provider === "discord" ? "Discord 补偿最终失败" : "Telegram 补偿最终失败";
+  const result = await sendAlertText(
+    env,
+    [
+      title,
+      "",
+      `类别: ${sanitizeAlertReason(input.category)}`,
+      `处理ID: ${sanitizeAlertReason(input.processingId)}`,
+      `原因: ${sanitizeAlertReason(input.reason)}`,
+      `上限: ${input.retryLimit}`
+    ].join("\n")
+  );
+
+  if (!result.ok) {
+    logError("telegram_compensation_final_alert_failed", result.reason, {
       processingId: input.processingId,
       category: input.category
     });
+    return;
   }
+
+  await env.MAIL_KV.put(dedupeKey, "1", {
+    expirationTtl: FINAL_ALERT_TTL_SECONDS
+  });
 }
 
 function buildParsedFromState(state: ProcessingState): ParsedEmailForProcessing {

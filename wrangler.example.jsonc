@@ -8,6 +8,10 @@
   "observability": { "enabled": true },
   "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
+    // 通知二选一：telegram（默认，配套密钥 TG_BOT_TOKEN / TG_CHAT_ID / TG_WEBHOOK_SECRET）
+    // 或 discord（配套密钥 DISCORD_BOT_TOKEN / DISCORD_USER_ID / DISCORD_PUBLIC_KEY）。
+    "NOTIFICATION_PROVIDER": "telegram",
+
     // AI 三选一：只保留所选组的 SUMMARY_PROVIDER 和模型，模型名必须填写。
     // 密钥放在本地 .dev.vars / 生产 Secrets；不要写入本文件。
 
@@ -46,7 +50,7 @@
     // "GMAIL_USER_ID": "me",
     // "MAX_PARSE_BYTES": "10485760",
     // "CRON_LOCK_TTL_SECONDS": "240",
-    // "TELEGRAM_RETRY_LIMIT": "3",
+    // "NOTIFICATION_RETRY_LIMIT": "3",
     // SUMMARY_PROMPT 可覆盖内置中文提示词，详见配置文档。
     // ENVIRONMENT 仅用于健康检查展示；省略时为 development。
     "ENVIRONMENT": "production"

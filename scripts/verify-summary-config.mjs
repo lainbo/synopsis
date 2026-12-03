@@ -9,6 +9,7 @@ const WRANGLER_CONFIG_PATH = join(process.cwd(), "wrangler.jsonc");
 async function main() {
   const config = await readWranglerConfig();
   const vars = config.vars ?? {};
+  const notificationProvider = parseNotificationProvider(vars.NOTIFICATION_PROVIDER);
   const summaryProvider = parseSummaryProvider(vars.SUMMARY_PROVIDER);
 
   validateBaseUrl(vars[`${summaryProvider.toUpperCase()}_BASE_URL`]);
@@ -24,6 +25,7 @@ async function main() {
       }
     }
     console.log("通用 OpenAI 兼容模式配置检查通过；额外参数会原样发送。");
+    console.log(`- 通知渠道：${notificationProvider}`);
     return;
   }
 
@@ -35,6 +37,7 @@ async function main() {
     }
 
     console.log("Gemini 模式配置检查通过。");
+    console.log(`- 通知渠道：${notificationProvider}`);
     console.log(`- Gemini 模型：${geminiModel}`);
     return;
   }
@@ -73,6 +76,7 @@ async function main() {
   }
 
   console.log("OpenRouter 模型配置校验通过：");
+  console.log(`- 通知渠道：${notificationProvider}`);
   console.log(`- 主模型：${modelIds[0]}`);
 
   if (primaryProviders.length > 0) {
@@ -183,6 +187,16 @@ async function fetchOpenRouterModels() {
       .filter((model) => model && typeof model.id === "string")
       .map((model) => model.id)
   );
+}
+
+function parseNotificationProvider(value) {
+  const provider = parseOptionalString(value)?.toLowerCase() ?? "telegram";
+
+  if (provider === "telegram" || provider === "discord") {
+    return provider;
+  }
+
+  fail("NOTIFICATION_PROVIDER 只能配置为 telegram 或 discord。");
 }
 
 function parseSummaryProvider(value) {

@@ -165,6 +165,8 @@ function withDetail(message: string, detail: string | undefined): string {
   return `${message}：${detail}`;
 }
 
+export const MESSAGE_TRUNCATION_NOTICE = "（内容过长，已截断。完整邮件请查看邮箱。）";
+
 export const PRIVACY_ROUTE_NOTICE =
   "隐私路由提示：本次已取消请求中的 ZDR（供应商不保留请求数据）限制后重试。实际数据保留规则以供应商和账号设置为准。";
 

@@ -6,6 +6,7 @@ export interface Env {
   GMAIL_REFRESH_TOKEN: string;
   BACKUP_EMAIL_TO: string;
   CF_EMAIL_FROM: string;
+  NOTIFICATION_PROVIDER?: string;
   SUMMARY_PROVIDER?: string;
   OPENAI_API_KEY?: string;
   OPENAI_BASE_URL?: string;
@@ -20,20 +21,23 @@ export interface Env {
   OPENROUTER_FALLBACK_PROVIDERS?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
-  TG_BOT_TOKEN: string;
-  TG_CHAT_ID: string;
+  TG_BOT_TOKEN?: string;
+  TG_CHAT_ID?: string;
+  TG_WEBHOOK_SECRET?: string;
+  DISCORD_BOT_TOKEN?: string;
+  DISCORD_USER_ID?: string;
+  DISCORD_PUBLIC_KEY?: string;
   GMAIL_USER_ID?: string;
   GMAIL_DIRECT_TOPIC?: string;
   GMAIL_DIRECT_LABEL?: string;
   GMAIL_DIRECT_PUSH_SECRET?: string;
   [key: `GMAIL_REFRESH_TOKEN_${string}`]: string | undefined;
   [key: `GMAIL_DIRECT_LABEL_${string}`]: string | undefined;
-  TG_WEBHOOK_SECRET?: string;
   MAX_PARSE_BYTES?: string;
   OPENROUTER_ZDR?: string;
   SUMMARY_PROMPT?: string;
   ENVIRONMENT?: string;
   VERSION?: string;
   CRON_LOCK_TTL_SECONDS?: string;
-  TELEGRAM_RETRY_LIMIT?: string;
+  NOTIFICATION_RETRY_LIMIT?: string;
 }

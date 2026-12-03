@@ -2,17 +2,23 @@
 # 生产配置：pnpm exec wrangler secret put 变量名
 # 模式、模型和可选参数放在 wrangler.jsonc 的 vars 中，见 wrangler.example.jsonc。
 
-# 1. 基础必填：Gmail 原件备份 + Telegram 私聊通知和按钮。
+# 1. 基础必填：Gmail 原件备份 + 通知渠道二选一（由 vars 中的 NOTIFICATION_PROVIDER 选择 telegram 或 discord）。
 # Gmail 授权步骤：docs/gmail-oauth-setup.md
 GMAIL_CLIENT_ID=""
 GMAIL_CLIENT_SECRET=""
 GMAIL_REFRESH_TOKEN=""
-# Telegram 设置：docs/telegram-setup.md
+# A. Telegram 私聊通知和按钮（NOTIFICATION_PROVIDER=telegram，默认）：docs/telegram-setup.md
 TG_BOT_TOKEN=""
 # 本人的正整数私聊 ID；先向 Bot 发送 /start。
 TG_CHAT_ID=""
 # 自行生成随机字符串，注册 webhook 时使用同一个 secret_token。
 TG_WEBHOOK_SECRET=""
+# B. Discord 私信通知和按钮（NOTIFICATION_PROVIDER=discord 时填写，无需填写 Telegram）：docs/discord-setup.md
+# DISCORD_BOT_TOKEN=""
+# 本人的正整数 Discord 用户 ID；Bot 需与本人同处至少一个服务器以开启私信。
+# DISCORD_USER_ID=""
+# Discord 开发者门户「基本信息」页的 64 位十六进制公钥（Public Key）。
+# DISCORD_PUBLIC_KEY=""
 
 # 2. AI 三选一：只取消所选模式的密钥注释并填写，其他两家无需申请。
 # 通用 OpenAI 兼容接口：SUMMARY_PROVIDER=openai，必须填写 OPENAI_MODEL。

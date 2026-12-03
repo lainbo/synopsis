@@ -1,7 +1,7 @@
 import { buildProcessingId, isProcessingId } from "../services/processing-id";
 import { backupEmail, backupFallbackLoopback } from "../services/backup-orchestrator";
 import {
-  buildTelegramPendingPatch,
+  buildNotificationPendingPatch,
   startEmailNotification
 } from "../services/notification-orchestrator";
 import { getMaxParseBytes } from "../services/config";
@@ -37,6 +37,7 @@ export async function handleEmail(
     backup_done: state.backup_done === true,
     summary_done: state.summary_done === true,
     telegram_done: state.telegram_done === true,
+    discord_done: state.discord_done === true,
     parse_done: state.parse_done === true
   });
 
@@ -69,7 +70,7 @@ export async function handleEmail(
 
   state = await mergeProcessingState(env.MAIL_KV, processingId, {
     ...buildParseStatePatch(parsed),
-    ...buildTelegramPendingPatch(state),
+    ...buildNotificationPendingPatch(env, state),
     incrementAttempt: true
   });
 

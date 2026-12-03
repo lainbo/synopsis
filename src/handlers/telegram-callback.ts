@@ -5,24 +5,21 @@ import {
   getEmailCacheRecord,
   getMessageMapping,
   putMessageMapping,
-  type EmailCacheRecord,
   type MessageMapping
 } from "../services/email-cache";
 import {
   getRequiredEnv,
   getTelegramChatId,
+  parseNotificationProvider,
   PRIMARY_GMAIL_ACCOUNT
 } from "../services/config";
-import { buildSummaryInputText } from "../services/email-readable-text";
+import { buildOriginalEmailText } from "../services/email-readable-text";
 import { trashGmailMessage } from "../services/gmail-backup";
-import { generateEmailSummary } from "../services/email-summary";
-import { isSummarySkipped } from "../services/notification-orchestrator";
-import { sendGmailTrashFailedAlert } from "../services/reliability-alerts";
+import { regenerateEmailSummaryText } from "../services/notification-orchestrator";
 import {
-  formatSummaryExceptionForTelegram,
-  formatSummaryFailureForTelegram,
-  withPrivacyRouteNotice
-} from "../services/summary-error-text";
+  GMAIL_TRASH_RETRY_TEXT,
+  sendGmailTrashFailedAlert
+} from "../services/reliability-alerts";
 import {
   answerTelegramCallbackQuery,
   buildOriginalKeyboard,
@@ -41,7 +38,6 @@ type AppContext = Context<{ Bindings: Env }>;
 
 const TELEGRAM_DELETE_PARTIAL_SUCCESS_TEXT =
   "Gmail 邮件已在垃圾箱或已不存在，但 Telegram 消息删除失败，请重试或手动删除";
-const GMAIL_TRASH_RETRY_TEXT = "Gmail 邮件处理失败，消息已保留，请稍后重试";
 
 interface TelegramCallbackUpdate {
   callback_query?: {
@@ -69,13 +65,17 @@ interface ParsedCallback {
 }
 
 export async function telegramCallbackHandler(c: AppContext): Promise<Response> {
+  const provider = parseNotificationProvider(c.env);
+  const isTelegramActive = provider === "telegram";
   const expectedSecret = getWebhookSecret(c);
 
   if (
     !expectedSecret ||
     c.req.header("X-Telegram-Bot-Api-Secret-Token") !== expectedSecret
   ) {
-    return new Response("Unauthorized", { status: 401 });
+    return isTelegramActive
+      ? new Response("Unauthorized", { status: 401 })
+      : c.notFound();
   }
 
   let update: TelegramCallbackUpdate;
@@ -90,6 +90,14 @@ export async function telegramCallbackHandler(c: AppContext): Promise<Response> 
 
   if (!parsed) {
     logInfo("telegram_callback_ignored", { reason: "unparseable_callback" });
+    return c.json({ ok: true });
+  }
+
+  if (!isTelegramActive) {
+    await answerCallback(c.env, parsed, {
+      text: provider === "discord" ? "当前通知渠道已切换为 Discord" : "NOTIFICATION_PROVIDER 配置无效",
+      showAlert: true
+    });
     return c.json({ ok: true });
   }
 
@@ -145,7 +153,7 @@ export async function telegramCallbackHandler(c: AppContext): Promise<Response> 
 
   if (parsed.action === TELEGRAM_CALLBACK_VIEW_RAW) {
     await answerThenEdit(c, parsed, () => ({
-      text: buildOriginalText(record),
+      text: buildOriginalEmailText(record),
       replyMarkup: buildOriginalKeyboard({
         showDeleteWithGmail: Boolean(mapping.gmailMessageId)
       })
@@ -158,7 +166,7 @@ export async function telegramCallbackHandler(c: AppContext): Promise<Response> 
       c,
       parsed,
       async () => {
-        const text = await regenerateSummaryText(c.env, record);
+        const text = await regenerateEmailSummaryText(c.env, record);
 
         return {
           text,
@@ -234,46 +242,6 @@ async function answerThenEdit(
       messageId: parsed.messageId
     });
   }
-}
-
-async function regenerateSummaryText(
-  env: Env,
-  record: EmailCacheRecord
-): Promise<string> {
-  // 超大或解析失败的邮件没有缓存正文，重新请求 AI 得不到有效摘要，沿用首次通知的说明。
-  if (isSummarySkipped(record.summary)) {
-    return record.summaryText;
-  }
-
-  let summary;
-
-  try {
-    summary = await generateEmailSummary(env, {
-      to: record.metadata.to.join(", "),
-      text: buildSummaryInputText({
-        parse_done: true,
-        from: record.metadata.from,
-        to: record.metadata.to,
-        subject: record.metadata.subject,
-        text: record.text,
-        html: "",
-        date: record.metadata.date,
-        messageId: record.metadata.messageId,
-        headers: []
-      })
-    });
-  } catch (error) {
-    return `${formatSummaryExceptionForTelegram(error)}，请稍后重试。`;
-  }
-
-  if (summary.ok) {
-    return withPrivacyRouteNotice(summary.summary, summary.privacyDowngraded);
-  }
-
-  return withPrivacyRouteNotice(`${formatSummaryFailureForTelegram(summary.reason, {
-    detail: summary.detail,
-    privacyDowngraded: summary.privacyDowngraded
-  })}，请稍后重试。`, summary.privacyDowngraded);
 }
 
 // 回调不带点击时间，只有应答结果能判断点击是否过期，所以执行操作前先应答。
@@ -441,15 +409,4 @@ function getWebhookSecret(c: AppContext): string | null {
   } catch {
     return null;
   }
-}
-
-function buildOriginalText(record: EmailCacheRecord): string {
-  const headerLines = [
-    record.metadata.from ? `发件人: ${record.metadata.from}` : null,
-    record.metadata.to.length > 0 ? `收件人: ${record.metadata.to.join(", ")}` : null,
-    record.metadata.subject ? `主题: ${record.metadata.subject}` : null,
-    record.metadata.date ? `时间: ${record.metadata.date}` : null
-  ].filter((line): line is string => Boolean(line));
-  const body = record.text || "(无纯文本正文)";
-  return `${headerLines.join("\n")}\n\n${body}`;
 }

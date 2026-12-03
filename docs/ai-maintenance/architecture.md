@@ -9,6 +9,7 @@
 | `src/handlers/email.ts` | Email Routing 入站邮件处理主入口 |
 | `src/handlers/scheduled.ts` | Cron Trigger 入口 |
 | `src/handlers/telegram-callback.ts` | Telegram inline button callback webhook |
+| `src/handlers/discord-interactions.ts` | Discord HTTP Interactions 入口（Ed25519 验签、`PING` 及按钮交互） |
 | `src/handlers/gmail-push.ts` | Gmail 直收通知的 Pub/Sub 推送入口，校验 token、按推送中的邮箱地址确定账号并同步该账号，同步结束或等满 8 秒后确认 |
 | `src/handlers/health.ts` | JSON 健康检查，只证明 HTTP 入口可响应 |
 
@@ -38,12 +39,12 @@ flowchart TD
   C1 --> T["ctx.waitUntil(notifyEmailSummary())"]
   T --> U["按 SUMMARY_PROVIDER 生成摘要"]
   U --> V["更新缓存中的摘要文本与摘要结果"]
-  V --> W["send Telegram message"]
-  W --> X["put msgmap"]
-  X --> Y["合并保存摘要和 Telegram 状态"]
+  V --> W["按 NOTIFICATION_PROVIDER 发送 Telegram 或 Discord 消息"]
+  W --> X["写入对应渠道的消息映射（msgmap 或 msgmap:discord）"]
+  X --> Y["合并保存摘要与所选渠道发送状态"]
 ```
 
-关键点：`backupEmail()` 在 `ctx.waitUntil()` 之前执行。备份失败会影响 Email Routing retry；摘要或 Telegram 失败只写状态，不应让整封邮件重试。
+关键点：`backupEmail()` 在 `ctx.waitUntil()` 之前执行。备份失败会影响 Email Routing retry；摘要或通知渠道失败只写状态，不应让整封邮件重试。
 
 入站邮件带格式合法的 `X-Processing-Id` 邮件头（`v1:` 或 `v2raw:` 加 64 位十六进制），或 SMTP 收件地址等于 `BACKUP_EMAIL_TO` 时，视为本项目发出的兜底邮件被转回本 Worker。此时由 `backupFallbackLoopback()` 只写 Gmail，不发送兜底邮件、不写处理状态、不请求 AI、不发送摘要通知，并发送“兜底邮件被转回本 Worker”告警。告警按处理编号和 Gmail 结果去重；Gmail 写入失败时抛错拒收这封副本。
 
@@ -53,9 +54,9 @@ flowchart TD
 
 供应商发送与 KV 状态保存分别处理异常。供应商确认成功后即停止备份链；状态保存失败记录 `backup_state_save_failed`，通知阶段保存状态时会再次带上已确认的备份结果。处理状态、邮件缓存和消息映射遇到 KV 写入 429 时等待 1 秒，仅重试一次。
 
-通知缓存 ID 在首次处理状态中固定；正文缓存于原件备份完成后、进入后台摘要前保存。邮件重投时复用已有缓存，保留摘要及摘要结果；首次准备缓存失败时，通知入口会再次尝试。Cron 只为 `backup_done=true` 且 `telegram_done=false` 的邮件补偿摘要通知，并调用与首次通知相同的实现：缓存已有摘要时复用，只有正文时重新生成。缓存中的 `summary` 保存摘要结果，便于中断后恢复模型、成功标记及错误原因。解析失败或超过解析阈值时直接生成占位通知，不调用 AI；可读正文由 `buildReadableEmailBody()` 生成：默认使用纯文本部分；纯文本长度不到 HTML 转换后文本的一半时改用 HTML 文本，避免纯文本部分只有签名或占位文字时丢失正文。可读正文为空时仍以发件人、收件人、主题和时间请求摘要。摘要输入由 `buildSummaryInputText()` 生成，最多保留前 40000 个字符，首次通知、Cron 补偿和「返回摘要」共用这一上限；`buildSummaryPrompt()` 另将收件人占位符限制在 1000 个字符内。正文缓存仍保存完整可读正文。
+通知缓存 ID 在首次处理状态中固定；正文缓存于原件备份完成后、进入后台摘要前保存。邮件重投时复用已有缓存，保留摘要及摘要结果；首次准备缓存失败时，通知入口会再次尝试。通知渠道由 `NOTIFICATION_PROVIDER` 二选一（`telegram` 默认或 `discord`）：Cron 按当前所选渠道检查 `telegram_done=false` 或 `discord_done=false`（仅要求 `backup_done=true`），并调用与首次通知相同的实现：缓存已有摘要时复用，只有正文时重新生成。缓存中的 `summary` 保存摘要结果，便于中断后恢复模型、成功标记及错误原因。解析失败或超过解析阈值时直接生成占位通知，不调用 AI；可读正文由 `buildReadableEmailBody()` 生成：默认使用纯文本部分；纯文本长度不到 HTML 转换后文本的一半时改用 HTML 文本，避免纯文本部分只有签名或占位文字时丢失正文。可读正文为空时仍以发件人、收件人、主题和时间请求摘要。摘要输入由 `buildSummaryInputText()` 生成，最多保留前 40000 个字符，首次通知、Cron 补偿和「返回摘要」共用这一上限；`buildSummaryPrompt()` 另将收件人占位符限制在 1000 个字符内。正文缓存仍保存完整可读正文。
 
-首次通知或 Cron 补发取得 Telegram 消息编号后，映射或完成状态写入失败会保存该编号。后续重投、Cron 只修复该消息的映射和状态，不重新发送；修复本身不依赖正文缓存。单封邮件的补偿异常会记录日志，继续扫描其他邮件。备份告警和 Gmail 授权告警分别按自己的状态补偿；备份已经成功时不再补发全部备份失败告警，计数和终止条件见 [运维说明](operations.md#cron-和补偿)。
+首次通知或 Cron 补发取得 Telegram 消息编号或 Discord 消息编号与私信频道编号后，映射或完成状态写入失败会保存该编号。后续重投、Cron 只修复该消息的映射和状态，不重新发送；修复本身不依赖正文缓存。单封邮件的补偿异常会记录日志，继续扫描其他邮件。备份告警和 Gmail 授权告警均发往当前 `NOTIFICATION_PROVIDER` 并分别按自己的状态补偿；备份已经成功时不再补发全部备份失败告警，计数和终止条件见 [运维说明](operations.md#cron-和补偿)。
 
 ## Gmail 直收流程
 
@@ -99,7 +100,7 @@ flowchart TD
   D -- "否" --> E["跳过本轮"]
   D -- "是" --> F["runTelegramCompensation()"]
   F --> G["扫描 processing:* 状态"]
-  G --> H["补偿 backup_done=true 且 telegram_done=false 的摘要通知"]
+  G --> H["按 NOTIFICATION_PROVIDER 补偿 telegram_done=false 或 discord_done=false"]
   H --> I["补偿 fallback_alert_done=false"]
   I --> J["补偿 critical_backup_alert_done=false"]
   J --> K["补偿 gmail:auth_alert.done=false"]
@@ -119,12 +120,13 @@ flowchart TD
 | 路由 | 文件 | 说明 |
 |------|------|------|
 | `GET /health` | `src/handlers/health.ts` | JSON 健康检查，只证明 HTTP 入口可响应，不检查发信绑定或 Secrets |
-| `POST /telegram/webhook` | `src/handlers/telegram-callback.ts` | Telegram callback webhook，需要 `TG_WEBHOOK_SECRET` |
+| `POST /telegram/webhook` | `src/handlers/telegram-callback.ts` | Telegram callback webhook，需要 `TG_WEBHOOK_SECRET`；`NOTIFICATION_PROVIDER` 不是 `telegram` 时未带有效 secret 返回 404，带有效 secret 的点击提示已切换为 Discord（配置值无效时提示配置无效）并返回 200 |
+| `POST /discord/interactions` | `src/handlers/discord-interactions.ts` | Discord HTTP Interactions 入口；`NOTIFICATION_PROVIDER` 非 `discord` 或未配置 `DISCORD_PUBLIC_KEY` 时返回 404，Ed25519 签名校验不通过时返回 401 |
 | `POST /gmail/push` | `src/handlers/gmail-push.ts` | Pub/Sub 推送入口；未配置 `GMAIL_DIRECT_TOPIC` 时返回 404，查询参数 `token` 与 `GMAIL_DIRECT_PUSH_SECRET` 不一致时返回 401，推送中的邮箱地址没有匹配的账号时返回 404 |
 
-摘要消息提供「原文」按钮；Gmail 主备份成功或来自 Gmail 直收时另有「删邮件+消息」。点「原文」后当前消息改为可读正文，并出现「返回摘要」。「返回摘要」只更新当前 Telegram 消息，不写回 KV 缓存。完整排版与附件在备份邮箱查看。
+摘要消息提供「原文」按钮；Gmail 主备份成功或来自 Gmail 直收时另有「删邮件+消息」。点「原文」后当前消息改为可读正文，并出现「返回摘要」。「返回摘要」只更新当前渠道的这条消息，不写回 KV 缓存。完整排版与附件在备份邮箱查看。
 
-所有按钮先应答回调再执行操作，应答失败时不执行并返回 200，详见 [设计说明](design-decisions.md#telegram-与摘要输出)。
+Telegram 按钮先调用 `answerCallbackQuery` 再执行操作，应答失败时不执行并返回 200；Discord 交互须在 3 秒内响应：「原文」直接返回 `UPDATE_MESSAGE`（type 7），需要外部请求的「返回摘要」和「删邮件+消息」立即返回 `DEFERRED_UPDATE_MESSAGE`（type 6）并在 `ctx.waitUntil()` 后台完成编辑或删除，详见 [设计说明](design-decisions.md#telegramdiscord-与摘要输出)。
 
 「删邮件+消息」应答后先删除 Telegram 消息，再在响应后处理 Gmail：
 
@@ -156,10 +158,11 @@ flowchart TD
 | `gmail-direct.ts` | Gmail 直收：发现直收账号、按推送邮箱地址匹配账号、逐账号 `users.watch` 续期、`history.list` 增量同步、读取邮件并进入通知 |
 | `base64url.ts` | Gmail `raw` 字段与 Pub/Sub 推送体的 base64url 解码 |
 | `cloudflare-email-fallback.ts` | Cloudflare Email Sending 兜底，附带原始 MIME 附件 |
-| `notification-orchestrator.ts` | 待通知状态字段、准备正文缓存并启动后台通知；基于预存正文生成摘要、更新缓存、发送 Telegram、合并保存结果 |
-| `telegram-compensation.ts` | Cron 扫描失败状态并补偿通知/告警 |
-| `email-cache.ts` | `email:<uuid>` 缓存、`msgmap:<messageId>` 映射 |
+| `notification-orchestrator.ts` | 待通知状态字段、准备正文缓存并启动后台通知；基于预存正文生成摘要、更新缓存、按 `NOTIFICATION_PROVIDER` 发送 Telegram 或 Discord、合并保存结果 |
+| `telegram-compensation.ts` | Cron 扫描当前 `NOTIFICATION_PROVIDER` 未完成状态并补偿通知/告警 |
+| `email-cache.ts` | `email:<uuid>` 缓存、`msgmap:<messageId>` 与 `msgmap:discord:<messageId>` 映射 |
 | `telegram.ts` | Telegram Bot API `sendMessage` / `editMessageText`（`parse_mode: HTML`）、callback response 和 inline keyboard 构造 |
+| `discord.ts` | Discord Bot API 私信发送、消息删除、交互原始消息编辑、按钮组件构造及 Web Crypto Ed25519 验签 |
 | `email-summary.ts` | 按 `SUMMARY_PROVIDER` 分发到通用 OpenAI 兼容接口、OpenRouter 或 Gemini |
 | `openai-summary.ts` / `chat-completions.ts` | 通用 Chat Completions 请求、参数透传及共用响应解析 |
 | `openrouter-summary.ts` | OpenRouter Chat Completions 请求、ZDR 降级、摘要响应解析 |
@@ -170,18 +173,19 @@ flowchart TD
 | `config.ts` | 环境变量读取与必填校验，Gmail 账号编号与变量名的对应 |
 | `logging.ts` | 结构化日志输出 |
 | `error-reason.ts` | Gmail 错误原因的格式校验 |
-| `text-limit.ts` | 按字素边界限长，供 Telegram 发送和摘要输入共用 |
+| `text-limit.ts` | 按字素边界限长，供 Telegram、Discord 发送和摘要输入共用 |
 
 ## KV key 约定
 
 | Key / 前缀 | TTL | 用途 |
 |------------|-----|------|
-| `processing:<processingId>` | 每次写入后 24h | 邮件处理阶段状态、attempt、备份/摘要/Telegram 标记；补偿仍在更新时会续期 |
-| `email:<uuid>` | 7d | 通知恢复和 Telegram 原文查看用的正文、摘要文本、摘要结果及 metadata；UUID 在首次处理状态中确定 |
+| `processing:<processingId>` | 每次写入后 24h | 邮件处理阶段状态、attempt、备份/摘要/Telegram/Discord 标记；补偿仍在更新时会续期 |
+| `email:<uuid>` | 7d | 通知恢复和原文查看共用的正文、摘要文本、摘要结果及 metadata；UUID 在首次处理状态中确定 |
 | `msgmap:<telegramMessageId>` | 7d | Telegram message -> email cache / Gmail message 映射；直收邮件另存 Gmail 账号编号 |
+| `msgmap:discord:<discordMessageId>` | 7d | Discord 私信消息 -> email cache / 私信频道 / 本人用户 ID / Gmail message 映射 |
 | `gmail:auth_alert` | 无过期时间 | Gmail auth 失效告警状态；Gmail 主备份再次成功时删除 |
 | `cron:lock` | 默认 240s | Cron 防重入锁 |
-| `telegram-compensation:final:*` | 7d | 补偿最终失败 alert dedupe |
+| `telegram-compensation:final:*`、`discord-compensation:final:*` | 7d | 所选通知渠道的补偿最终失败告警去重 |
 | `fallback-loopback:alert:<processingId>:<gmail_done\|gmail_failed>` | 7d | 兜底回环告警 dedupe，同一封副本重投时同一结果只告警一次 |
 | `gmail-direct:watch`、`gmail-direct:<编号>:watch` | 无过期时间 | 账号 1 及其他编号账号的直收监听：主题、标签名、标签 ID、邮箱地址、到期时间和建立监听时的 `historyId` |
 | `gmail-direct:cursor`、`gmail-direct:<编号>:cursor` | 无过期时间 | 对应账号的直收同步位置（`historyId`），推送或每日 Cron 同步成功后更新；缺失时从该账号监听记录的 `historyId` 开始 |
@@ -195,7 +199,8 @@ flowchart TD
 - `backup_error` / `backup_error_chain`
 - `fallback_alert_done` / `critical_backup_alert_done`
 - `summary_done` / `summary_error` / `summary_error_detail` / `summary_privacy_downgraded` / `summary_fallback_model_used` / `summary_model`
-- `telegram_done` / `telegram_stage` / `telegram_error` / `telegram_attempts` / `telegram_next_retry_at`
+- `telegram_done` / `telegram_stage` / `telegram_error` / `telegram_attempts` / `telegram_next_retry_at`（`NOTIFICATION_PROVIDER=telegram` 时使用）
+- `discord_done` / `discord_stage` / `discord_error` / `discord_attempts` / `discord_next_retry_at` / `discord_channel_id`（`NOTIFICATION_PROVIDER=discord` 时使用）
 - `parse_done` / `parse_skipped_reason` / `rawSize` / `maxParseBytes`
 - `attempt_count` / `created_at` / `updated_at`
 

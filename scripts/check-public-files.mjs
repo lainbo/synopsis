@@ -55,6 +55,7 @@ const secrets = [
   /\b(?:sk-or-v1-|sk-proj-|sk-ant-)[A-Za-z0-9_-]{20,}\b/,
   /\b(?:ghp_|github_pat_)[A-Za-z0-9_]{30,}\b/,
   /\b\d{8,12}:[A-Za-z0-9_-]{35}\b/,
+  /\b[MNO][A-Za-z0-9_-]{23,32}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,45}\b/,
   /\b1\/\/[A-Za-z0-9_-]{30,}\b/
 ];
 let failed = false;

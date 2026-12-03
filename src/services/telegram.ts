@@ -1,5 +1,6 @@
 import { getRequiredEnv, getTelegramChatId } from "./config";
-import { PRIVACY_ROUTE_NOTICE } from "./summary-error-text";
+import { MESSAGE_TRUNCATION_NOTICE, PRIVACY_ROUTE_NOTICE } from "./summary-error-text";
+import { VERIFICATION_CODE_LINE_PATTERN } from "./summary-prompt";
 import type { Env } from "../types";
 import { truncateAtGraphemeBoundary } from "../utils/text-limit";
 
@@ -33,10 +34,8 @@ export const TELEGRAM_CALLBACK_VIEW_RAW = "view_raw";
 export const TELEGRAM_CALLBACK_BACK_SUMMARY = "back_summary";
 export const TELEGRAM_CALLBACK_TRASH_GMAIL = "trash_gmail";
 
-const TELEGRAM_INLINE_CODE_PATTERN = /^验证码:\s*`([^`\n]+)`\s*$/;
 const TELEGRAM_MESSAGE_LIMIT = 4096;
 const TELEGRAM_TIMEOUT_MS = 10000;
-const TELEGRAM_TRUNCATION_NOTICE = "（内容过长，已截断。完整邮件请查看邮箱。）";
 
 export async function sendTelegramMessage(
   env: Env,
@@ -178,13 +177,13 @@ function limitMessageText(text: string): string {
 
   const hasPrivacyNotice = text.endsWith(PRIVACY_ROUTE_NOTICE);
   const body = hasPrivacyNotice ? text.slice(0, -PRIVACY_ROUTE_NOTICE.length).trimEnd() : text;
-  const suffix = `\n\n${TELEGRAM_TRUNCATION_NOTICE}${hasPrivacyNotice ? `\n\n${PRIVACY_ROUTE_NOTICE}` : ""}`;
+  const suffix = `\n\n${MESSAGE_TRUNCATION_NOTICE}${hasPrivacyNotice ? `\n\n${PRIVACY_ROUTE_NOTICE}` : ""}`;
   // 在 HTML 转义前保守计数。
   return truncateAtGraphemeBoundary(body, TELEGRAM_MESSAGE_LIMIT - suffix.length).trimEnd() + suffix;
 }
 
 function renderHtmlLine(line: string): string {
-  const codeMatch = TELEGRAM_INLINE_CODE_PATTERN.exec(line);
+  const codeMatch = VERIFICATION_CODE_LINE_PATTERN.exec(line);
 
   if (codeMatch) {
     return `验证码: <code>${escapeHtml(codeMatch[1]!)}</code>`;

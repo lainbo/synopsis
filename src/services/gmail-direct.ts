@@ -9,7 +9,7 @@ import { GmailApiError, gmailUserUrl, readGmailJson } from "./gmail-api";
 import { putKvValue } from "./kv-write";
 import { findHeader, parseEmailForProcessing } from "./mime-parser";
 import {
-  buildTelegramPendingPatch,
+  buildNotificationPendingPatch,
   startEmailNotification
 } from "./notification-orchestrator";
 import { isProcessingId } from "./processing-id";
@@ -259,7 +259,7 @@ async function ingestGmailDirectMessage(
 
   const state = await mergeProcessingState(env.MAIL_KV, processingId, {
     ...buildParseStatePatch(parsed),
-    ...buildTelegramPendingPatch(existing),
+    ...buildNotificationPendingPatch(env, existing),
     backup_done: true,
     backup_provider: "gmail",
     backup_done_at: new Date().toISOString(),

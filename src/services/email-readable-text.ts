@@ -1,4 +1,5 @@
 import { compile } from "html-to-text";
+import type { EmailCacheRecord } from "./email-cache";
 import type { ParsedEmailForProcessing } from "./mime-parser";
 import { truncateAtGraphemeBoundary } from "../utils/text-limit";
 
@@ -48,6 +49,17 @@ export function buildSummaryInputText(parsed: ParsedEmailForProcessing): string 
   return input.length > MAX_SUMMARY_INPUT_LENGTH
     ? `${truncateAtGraphemeBoundary(input, MAX_SUMMARY_INPUT_LENGTH).trimEnd()}\n\n${SUMMARY_INPUT_TRUNCATION_NOTICE}`
     : input;
+}
+
+export function buildOriginalEmailText(record: EmailCacheRecord): string {
+  const headerLines = [
+    record.metadata.from ? `发件人: ${record.metadata.from}` : null,
+    record.metadata.to.length > 0 ? `收件人: ${record.metadata.to.join(", ")}` : null,
+    record.metadata.subject ? `主题: ${record.metadata.subject}` : null,
+    record.metadata.date ? `时间: ${record.metadata.date}` : null
+  ].filter((line): line is string => Boolean(line));
+  const body = record.text || "(无纯文本正文)";
+  return `${headerLines.join("\n")}\n\n${body}`;
 }
 
 function htmlToReadableText(html: string): string {
