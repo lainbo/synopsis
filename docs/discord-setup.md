@@ -62,6 +62,45 @@ JS
 
 `NOTIFICATION_PROVIDER` 未设为 `discord` 或未配置 `DISCORD_PUBLIC_KEY` 时，`/discord/interactions` 返回 404；签名缺失或校验失败返回 401。
 
+## 修改 Bot 头像或名称后
+
+Worker 只通过 HTTP 调用 Discord，不连接 Gateway，所以 Bot 在 Discord 中一直显示离线，私信和按钮不受影响。也因为 Bot 从不上线，在开发者门户修改头像或名称后，Discord 客户端刚启动时可能仍显示旧资料（例如默认头像），点开 Bot 资料才临时刷新，重启客户端后又恢复旧资料。
+
+修改后让 Bot 登录 Gateway 上线 30 秒即可刷新。下方命令需要 Node.js 22 或更高版本，从私有 `.dev.vars` 读取 `DISCORD_BOT_TOKEN`，不会输出 token：
+
+```bash
+node --env-file=.dev.vars --input-type=module <<'JS'
+const token = process.env.DISCORD_BOT_TOKEN;
+if (!token) {
+  console.error('缺少 DISCORD_BOT_TOKEN');
+  process.exit(1);
+}
+const ws = new WebSocket('wss://gateway.discord.gg/?v=10&encoding=json');
+ws.addEventListener('message', ({ data }) => {
+  const { op, t } = JSON.parse(data);
+  if (op === 10) {
+    ws.send(JSON.stringify({
+      op: 2,
+      d: {
+        token,
+        intents: 0,
+        properties: { os: process.platform, browser: 'synopsis', device: 'synopsis' },
+        presence: { status: 'online', since: null, activities: [], afk: false }
+      }
+    }));
+  } else if (t === 'READY') {
+    console.log('Bot 已上线，30 秒后断开');
+    setTimeout(() => ws.close(1000), 30_000);
+  }
+});
+ws.addEventListener('close', ({ code }) => {
+  console.log(code === 1000 ? '已断开，资料已刷新' : `连接被关闭（${code}），请检查 DISCORD_BOT_TOKEN`);
+});
+JS
+```
+
+上线期间私信列表中的 Bot 会显示新头像和在线标志，断开后新头像保留。2026-12-04 在 macOS Discord 桌面端（app-0.0.425）实测：Bot 设置头像后从未上线时，每次重启客户端私信列表都显示默认头像；按上述方式上线一次后，下线和再次重启客户端均显示新头像。
+
 ## 按钮行为
 
 摘要和告警使用普通消息正文（上限 2000 字符）发送，使桌面端和移动端系统通知横幅直接显示摘要与验证码；查看原文时切换为 Embed 描述视图（上限 4096 字符），完整邮件请在备份邮箱中查看。
