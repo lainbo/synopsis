@@ -23,7 +23,7 @@ pnpm run deploy
 pnpm hooks:enable
 ```
 
-该命令只修改当前仓库的本地 Git 设置。启用后 pre-commit 使用 `pnpm check:public --staged` 检查实际暂存内容，并对工作区执行类型检查，post-commit 部署；私人配置不加入提交。已有其他 Git hooks 时，需要合并设置。
+该命令只修改当前仓库的本地 Git 设置。启用后 pre-commit 检查暂存内容中的凭据和私人配置、仓库约定和类型，post-commit 部署；私人配置不加入提交。已有其他 Git hooks 时，需要合并设置。
 
 `pnpm hooks:disable` 关闭提交后部署。临时跳过用 `SKIP_DEPLOY=1 git commit ...`，`--no-verify` 不跳过 post-commit。提交成功而部署失败时，修复后手动执行 `pnpm run deploy`。
 
@@ -33,7 +33,7 @@ pnpm hooks:enable
 
 1. 更新前记录当前 Worker 版本 ID，备份本机 `wrangler.jsonc`；本地运行所需的 `.dev.vars` 另行安全保存。
 2. 更新代码并执行 `pnpm install --frozen-lockfile`。继续使用原部署时，保留 Cloudflare 账号、Worker 名称、KV ID、Secrets、发件绑定和 webhook 地址。
-3. 执行 `pnpm typecheck` 和 `pnpm build`，确认通过后执行 `pnpm run deploy`；部署命令会先检查摘要配置。
+3. 执行 `pnpm typecheck` 和 `pnpm test:e2e`（含打包），确认通过后执行 `pnpm run deploy`；部署命令会先检查摘要配置。
 4. 访问 `/health` 确认 HTTP 入口有响应，再通过实际收信确认 Gmail 原件与附件、所选渠道的摘要和按钮行为；启用 Gmail 直收时，另发一封直收测试邮件确认推送和通知。`/health` 不能验证 KV、发信绑定或外部账号，真实兜底效果也不能由本地模拟代替。
 
 无 Message-ID 的邮件使用 `v2raw:` 处理编号，包含实际 SMTP 收发地址。此前版本的 `v1raw:` 状态不能用于新的编号；升级期间仍在重试的无 Message-ID 邮件可能再备份一次。已有 Message-ID 的邮件继续使用原来的 `v1:` 编号。
@@ -60,19 +60,6 @@ pnpm dev
 
 ```bash
 curl http://localhost:8787/health
-```
-
-修改代码后执行：
-
-```bash
-pnpm typecheck
-git diff --check
-```
-
-文档改动至少跑：
-
-```bash
-git diff --check
 ```
 
 ## 实际运行观察规则

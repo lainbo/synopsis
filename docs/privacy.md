@@ -19,7 +19,7 @@
 
 - `processing:<id>`：每次写入后 24 小时过期，包含处理状态及邮件元信息；补偿仍在更新时会续期。
 - `email:<uuid>`、`msgmap:<messageId>`、`msgmap:discord:<messageId>`：默认 7 天；更新时可能重新计算 TTL。
-- 告警状态和去重记录使用各自期限，详见 [KV 保存期限](ai-maintenance/architecture.md#kv-key-约定)。
+- `gmail:auth_alert` 不过期，Gmail 主备份再次成功时删除；补偿最终失败告警和兜底回环告警的去重记录保存 7 天；`gmail-direct:watch_alert` 及其他账号的同名键保存 24 小时；`cron:lock` 默认 240 秒。
 - `gmail-direct:watch`、`gmail-direct:cursor` 及其他账号带编号的同名键：启用直收通知时按账号保存监听配置、标签 ID、Gmail 地址和同步位置，不过期；停用后可手动删除。
 - Gmail、Telegram 和 Discord 的数据按各自服务及用户操作保留。删除通知消息不会自动删除其他供应商记录。
 - “删邮件+消息”只在 Gmail 主备份成功或来自 Gmail 直收时出现，删除当前 Bot 消息并将 Gmail 中的邮件移入垃圾箱。消息删除后清理对应映射，Gmail 处理成功后清理正文缓存；Gmail 处理失败时保留正文缓存，并为失败提示消息另存一份映射供重试；消息删不掉时映射和正文缓存都保留。保留的记录按 7 天期限过期。不会清除处理状态、兜底邮件、日志或 AI 服务端记录。走 Cloudflare Email Sending 兜底时没有这个按钮。

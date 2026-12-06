@@ -195,9 +195,3 @@ Gmail 主备份成功时不会读取这些配置；Gmail 失败后尝试 Cloudfl
 | `ENVIRONMENT` | `development`；示例设为 `production` | 仅为健康检查环境标识 |
 | `CRON_LOCK_TTL_SECONDS` | `240` 秒 | KV 防重入标记有效期 |
 | `NOTIFICATION_RETRY_LIMIT` | `3` | Cron 补偿采用的尝试次数上限，计数范围见 [运维说明](operations.md#cron-和补偿) |
-
-## 维护约束
-
-配置检查使用 `jsonc-parser` 读取 JSONC。部署命令按所选模式检查配置，不修改本机配置文件。Telegram 回调须同时匹配 `TG_WEBHOOK_SECRET`、私聊类型、目标 chat ID、点击者 ID 及消息映射；Discord 交互须同时匹配 `DISCORD_PUBLIC_KEY` 的 Ed25519 签名、私信上下文（无 `guild_id`）、本人 `DISCORD_USER_ID`、私信频道 ID 及消息映射，才允许查看正文或操作 Gmail。
-
-`back_summary` 使用当前配置重新生成摘要，只更新当前点击渠道的那条消息，不写回 KV 缓存；摘要失败不能影响原件备份。数据去向及缓存期限见 [隐私说明](../privacy.md)。

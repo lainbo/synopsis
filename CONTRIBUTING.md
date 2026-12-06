@@ -1,11 +1,12 @@
 # 贡献指南
 
-使用 Node.js 22+ 和 `package.json` 指定的 pnpm。先阅读 [维护入口](docs/ai-maintenance/README.md)，涉及备份、重试或状态合并时阅读 [设计依据与可靠性边界](docs/ai-maintenance/design-decisions.md)。
+使用 Node.js 22+ 和 `package.json` 指定的 pnpm。先阅读根目录 `AGENTS.md`，涉及备份、重试或状态合并时阅读 [维护指南](docs/ai-maintenance/maintenance-guide.md) 和 [设计依据与可靠性边界](docs/ai-maintenance/design-decisions.md)。
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm check:repo
 pnpm typecheck
-pnpm build
+pnpm test:e2e
 pnpm check:public
 git diff --check
 ```

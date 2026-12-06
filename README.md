@@ -35,7 +35,7 @@ flowchart TD
 
 Gmail 主备份使用 `users.messages.insert`，写入 OAuth 授权账号。兜底邮件发送到 `BACKUP_EMAIL_TO`，该地址应能独立收信，避免再次路由回本 Worker。兜底服务接受发送请求后记录成功，最终投递仍受收件方策略影响。
 
-详细数据流和状态字段见 [架构文档](docs/ai-maintenance/architecture.md)。
+设计原因和可靠性边界见 [设计说明](docs/ai-maintenance/design-decisions.md)。
 
 ## 部署准备
 
@@ -223,7 +223,7 @@ pnpm check:public
 
 - [配置、绑定与 Secrets](docs/ai-maintenance/configuration-and-secrets.md)
 - [部署更新、回滚和故障排查](docs/ai-maintenance/operations.md)
-- [维护文档入口](docs/ai-maintenance/README.md)
+- [维护指南](docs/ai-maintenance/maintenance-guide.md) / [设计说明](docs/ai-maintenance/design-decisions.md)
 - [贡献指南](CONTRIBUTING.md) / [安全问题](SECURITY.md)
 
-GitHub CI 检查提交快照、执行类型检查和打包，不访问生产账号。项目使用 [MIT 许可证](LICENSE)。
+GitHub CI 检查提交快照和仓库约定，执行类型检查和端到端测试（含打包），不访问生产账号。项目使用 [MIT 许可证](LICENSE)。
