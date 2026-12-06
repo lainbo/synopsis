@@ -1,0 +1,786 @@
+id,file,section,kind,bytes,category,basis,text
+1,AGENTS.md,Synopsis,句子,146,J,,本项目是部署在 Cloudflare Workers 上的个人域名邮件处理中枢：邮件进入域名后，原始邮件必须可靠备份到 Gmail；
+2,AGENTS.md,Synopsis,句子,53,J,,Gmail 失败时走 Cloudflare Email Sending 兜底；
+3,AGENTS.md,Synopsis,句子,113,D,src/services/config.ts、wrangler.example.jsonc,通知渠道由 `NOTIFICATION_PROVIDER` 在 Telegram 与 Discord 之间二选一，负责即时摘要和告警；
+4,AGENTS.md,Synopsis,句子,61,J,,IM 通知或 AI 摘要失败不能影响原始邮件备份。
+5,AGENTS.md,先读哪份文档,句子,113,J,,维护文档采用渐进式披露：`AGENTS.md` 只放入口和边界，`CLAUDE.md` 通过 `@AGENTS.md` 引用；
+6,AGENTS.md,先读哪份文档,句子,50,J,,实际内容统一放在 `docs/ai-maintenance/`。
+7,AGENTS.md,先读哪份文档,表格行,34,J,,| 你要做什么 | 优先阅读 |
+8,AGENTS.md,先读哪份文档,表格行,93,J,,| 快速接手项目全貌 | [docs/ai-maintenance/README.md](docs/ai-maintenance/README.md) |
+9,AGENTS.md,先读哪份文档,表格行,128,J,,| 理解目标、技术栈和使用范围 | [docs/ai-maintenance/project-overview.md](docs/ai-maintenance/project-overview.md) |
+10,AGENTS.md,先读哪份文档,表格行,124,J,,| 理解入口、模块、数据流和 KV key | [docs/ai-maintenance/architecture.md](docs/ai-maintenance/architecture.md) |
+11,AGENTS.md,先读哪份文档,表格行,153,J,,| 调整变量、Secrets、绑定或部署配置 | [docs/ai-maintenance/configuration-and-secrets.md](docs/ai-maintenance/configuration-and-secrets.md) |
+12,AGENTS.md,先读哪份文档,表格行,119,J,,| 本地运行、生产运维、告警处理 | [docs/ai-maintenance/operations.md](docs/ai-maintenance/operations.md) |
+13,AGENTS.md,先读哪份文档,表格行,136,J,,| 修改代码前确认不破坏可靠性约束 | [docs/ai-maintenance/maintenance-guide.md](docs/ai-maintenance/maintenance-guide.md) |
+14,AGENTS.md,先读哪份文档,表格行,125,J,,| 理解设计依据和可靠性边界 | [docs/ai-maintenance/design-decisions.md](docs/ai-maintenance/design-decisions.md) |
+15,AGENTS.md,部署与公开文件,列表项,119,E,check:public 拒绝私人配置文件,- `wrangler.example.jsonc` 和 `.dev.vars.example` 为公开模板；实际 `wrangler.jsonc`、`.dev.vars` 不提交。
+16,AGENTS.md,部署与公开文件,列表项,150,E,pre-commit 钩子与 CI 已执行,- 提交前凭据检查使用 `pnpm check:public --staged`，发布前使用 `pnpm check:public --ref <提交>`；不带参数时只检查工作区。
+17,AGENTS.md,部署与公开文件,列表项,200,D,src/services/config.ts、wrangler.example.jsonc,- 通知渠道由 `NOTIFICATION_PROVIDER` 二选一（`telegram` 默认或 `discord`）；三种摘要模式由 `SUMMARY_PROVIDER` 三选一，均固定使用低思考强度，配置见维护文档。
+18,AGENTS.md,部署与公开文件,列表项,307,J,导航,- 更新与回滚见 [运维文档](docs/ai-maintenance/operations.md)，数据去向见 [隐私说明](docs/privacy.md)，账号设置见 [Gmail OAuth](docs/gmail-oauth-setup.md)、[Telegram](docs/telegram-setup.md)、[Discord](docs/discord-setup.md) 和 [Gmail 直收通知](docs/gmail-direct-setup.md)。
+19,AGENTS.md,部署与公开文件,列表项,119,J,安全提示：提交可能触发部署,- `pnpm verify:config` 只读；`pnpm run deploy` 先做同样的检查再部署。自动部署需本机主动开启。
+20,AGENTS.md,快速事实,列表项,57,D,,- 语言与运行时：TypeScript + Cloudflare Workers。
+21,AGENTS.md,快速事实,列表项,58,D,,- 包管理器：`pnpm`，锁文件是 `pnpm-lock.yaml`。
+22,AGENTS.md,快速事实,列表项,67,D,,- 入口：`src/index.ts` 暴露 `fetch`、`email`、`scheduled`。
+23,AGENTS.md,快速事实,列表项,180,D,,- HTTP 路由：`src/router.ts`，由 Hono 提供 `/health`、Telegram webhook、Discord 交互端点和 Gmail 直收推送入口；原文只在本人 Bot 私聊/私信中查看。
+24,AGENTS.md,快速事实,列表项,43,D,,- 邮件入口：`src/handlers/email.ts`。
+25,AGENTS.md,快速事实,列表项,179,D,,- 定时补偿入口：`src/handlers/scheduled.ts` -> `src/services/cron-monitor.ts`，同时续期 Gmail 直收监听，并在每天台北时间 12:00 同步一次直收邮件。
+26,AGENTS.md,快速事实,列表项,103,D,,- Gmail 直收入口：`src/handlers/gmail-push.ts` -> `src/services/gmail-direct.ts`，可选功能。
+27,AGENTS.md,快速事实,列表项,68,D,,- 核心状态：Cloudflare KV，主要 key 前缀见架构文档。
+28,AGENTS.md,快速事实,列表项,219,D,,- 使用范围：Gmail 主备份写入一个授权账号，Gmail 直收可监听多个按编号区分的授权账号；Telegram 与 Discord 只用本人私聊/私信。后续改动由实际需求或生产问题驱动。
+29,AGENTS.md,维护硬边界,列表项,110,E,check:public（凭据格式与私人配置文件）,- 不要硬编码 Gmail、Telegram、Discord、OpenRouter、Gemini、Cloudflare token 或任何账号凭据。
+30,AGENTS.md,维护硬边界,列表项,148,J,流程判断,- 修改故障处理、重试、补偿、幂等逻辑前，先建立证据链；复杂逻辑优先查设计说明，必要时查对应 Git 历史。
+31,AGENTS.md,维护硬边界,列表项,93,E,pnpm typecheck（未引入 Node 类型，node: 导入直接报错）,- Workers runtime 不使用 Node.js built-ins；外部调用用 native `fetch` 和 Web API。
+32,AGENTS.md,维护硬边界,列表项,127,E,test:e2e 场景 2/4/8（通知、摘要、KV 失败不影响备份）,- Gmail 备份是最高优先级；AI 摘要或 Telegram / Discord 通知失败不得阻断或回滚 Gmail / fallback 备份。
+33,AGENTS.md,维护硬边界,列表项,143,E,check:repo（Env 配置项须出现在模板与文档）；其余文档同步属判断,- 新增或修改功能时，必须同步更新相关维护文档；如果文档目录或入口关系变化，也要更新本文件的索引。
+34,AGENTS.md,维护硬边界,列表项,203,J,写作规范（与用户全局指令重复）,- 文档、代码注释、PR 和提交说明围绕最终交付编写，直接说明当前行为、必要的设计原因和实际限制。验证结论须注明对应版本、验证范围及可查依据。
+35,AGENTS.md,维护硬边界,列表项,134,E,check:repo（流程图须用 mermaid 代码块）,- 文档中需要表达流程图、状态流转、判断路径时，必须使用 Mermaid 代码块，不要用空格缩进模拟图。
+36,AGENTS.md,维护硬边界,列表项,26,E,.gitattributes + check:repo（CR 检查）,- 换行符只使用 LF。
+37,AGENTS.md,维护依据,句子,54,J,,可靠性改动先核对现有设计和实际实现：
+38,AGENTS.md,维护依据,列表项,129,J,,- [设计依据与可靠性边界](docs/ai-maintenance/design-decisions.md)：关键实现原因、验证方法和已知限制。
+39,AGENTS.md,维护依据,列表项,151,J,,- Git 历史：现有代码和文档无法解释特殊行为时，用 `git log --oneline --all -- <path>` 和 `git show <commit>` 追溯相关改动。
+40,CLAUDE.md,(开头),句子,10,J,,@AGENTS.md
+41,docs/ai-maintenance/architecture.md,顶层入口,表格行,19,D,,| 文件 | 责任 |
+42,docs/ai-maintenance/architecture.md,顶层入口,表格行,86,D,,| `src/index.ts` | Cloudflare Worker export，暴露 `fetch`、`email`、`scheduled` |
+43,docs/ai-maintenance/architecture.md,顶层入口,表格行,44,D,,| `src/router.ts` | Hono HTTP 路由注册 |
+44,docs/ai-maintenance/architecture.md,顶层入口,表格行,71,D,,| `src/handlers/email.ts` | Email Routing 入站邮件处理主入口 |
+45,docs/ai-maintenance/architecture.md,顶层入口,表格行,53,D,,| `src/handlers/scheduled.ts` | Cron Trigger 入口 |
+46,docs/ai-maintenance/architecture.md,顶层入口,表格行,81,D,,| `src/handlers/telegram-callback.ts` | Telegram inline button callback webhook |
+47,docs/ai-maintenance/architecture.md,顶层入口,表格行,122,E,test:e2e 场景 12/15,| `src/handlers/discord-interactions.ts` | Discord HTTP Interactions 入口（Ed25519 验签、`PING` 及按钮交互） |
+48,docs/ai-maintenance/architecture.md,顶层入口,表格行,191,P,可写 e2e：推送确认时限,| `src/handlers/gmail-push.ts` | Gmail 直收通知的 Pub/Sub 推送入口，校验 token、按推送中的邮箱地址确定账号并同步该账号，同步结束或等满 8 秒后确认 |
+49,docs/ai-maintenance/architecture.md,顶层入口,表格行,81,D,,| `src/handlers/health.ts` | JSON 健康检查，只证明 HTTP 入口可响应 |
+50,docs/ai-maintenance/architecture.md,主流程,代码块,1385,E,test:e2e 场景 7,"flowchart TD ⏎   A[""Cloudflare Email Routing""] --> B[""src/index.ts email()""] ⏎   B --> C[""handleEmail()""] ⏎   C --> D[""readRawEmail()""] ⏎   D --> E[""buildProcessingId()""] ⏎   E --> F[""loadProcessingState()""] ⏎   F --> G[""parseEmailForProcessing(): 完整解析或 large/degraded parse""] ⏎   G --> LB{""本项目的兜底邮件被"
+51,docs/ai-maintenance/architecture.md,主流程,句子,65,E,test:e2e 场景 2,关键点：`backupEmail()` 在 `ctx.waitUntil()` 之前执行。
+52,docs/ai-maintenance/architecture.md,主流程,句子,44,D,,备份失败会影响 Email Routing retry；
+53,docs/ai-maintenance/architecture.md,主流程,句子,72,E,test:e2e 场景 2,摘要或通知渠道失败只写状态，不应让整封邮件重试。
+54,docs/ai-maintenance/architecture.md,主流程,句子,218,E,test:e2e 场景 7,入站邮件带格式合法的 `X-Processing-Id` 邮件头（`v1:` 或 `v2raw:` 加 64 位十六进制），或 SMTP 收件地址等于 `BACKUP_EMAIL_TO` 时，视为本项目发出的兜底邮件被转回本 Worker。
+55,docs/ai-maintenance/architecture.md,主流程,句子,191,E,test:e2e 场景 7,此时由 `backupFallbackLoopback()` 只写 Gmail，不发送兜底邮件、不写处理状态、不请求 AI、不发送摘要通知，并发送“兜底邮件被转回本 Worker”告警。
+56,docs/ai-maintenance/architecture.md,主流程,句子,46,D,,告警按处理编号和 Gmail 结果去重；
+57,docs/ai-maintenance/architecture.md,主流程,句子,48,D,,Gmail 写入失败时抛错拒收这封副本。
+58,docs/ai-maintenance/architecture.md,主流程,句子,189,J,设计原因,邮件入口以 Cloudflare `message.to`（SMTP `RCPT TO`）作为本次实际投递的收件地址，写入处理状态的 `to`，并在创建或重建通知缓存时写入缓存的 `to`。
+59,docs/ai-maintenance/architecture.md,主流程,句子,135,J,设计原因,摘要首行、原文查看、Cron 补偿及“返回摘要”使用状态或缓存里保存的 `to`，不回头解析邮件头 `To`。
+60,docs/ai-maintenance/architecture.md,主流程,句子,78,D,,邮件头 `To` 缺失、为空地址组或包含其他收件人时也适用。
+61,docs/ai-maintenance/architecture.md,主流程,句子,51,D,,解析出的邮件头和原始 MIME 保持原样。
+62,docs/ai-maintenance/architecture.md,主流程,句子,46,E,test:e2e 场景 11,有 Message-ID 时沿用 `v1:` 处理编号。
+63,docs/ai-maintenance/architecture.md,主流程,句子,104,E,test:e2e 场景 11,缺少 Message-ID 时，`v2raw:` 编号由原件哈希、SMTP 收件地址和发件地址共同计算；
+64,docs/ai-maintenance/architecture.md,主流程,句子,96,D,,相同原件投递到不同地址时分别备份和通知，同一投递重试时复用状态。
+65,docs/ai-maintenance/architecture.md,主流程,句子,55,D,,供应商发送与 KV 状态保存分别处理异常。
+66,docs/ai-maintenance/architecture.md,主流程,句子,45,E,test:e2e 场景 8,供应商确认成功后即停止备份链；
+67,docs/ai-maintenance/architecture.md,主流程,句子,123,E,test:e2e 场景 8,状态保存失败记录 `backup_state_save_failed`，通知阶段保存状态时会再次带上已确认的备份结果。
+68,docs/ai-maintenance/architecture.md,主流程,句子,99,E,test:e2e 场景 9,处理状态、邮件缓存和消息映射遇到 KV 写入 429 时等待 1 秒，仅重试一次。
+69,docs/ai-maintenance/architecture.md,主流程,句子,49,D,,通知缓存 ID 在首次处理状态中固定；
+70,docs/ai-maintenance/architecture.md,主流程,句子,69,D,,正文缓存于原件备份完成后、进入后台摘要前保存。
+71,docs/ai-maintenance/architecture.md,主流程,句子,66,D,,邮件重投时复用已有缓存，保留摘要及摘要结果；
+72,docs/ai-maintenance/architecture.md,主流程,句子,60,D,,首次准备缓存失败时，通知入口会再次尝试。
+73,docs/ai-maintenance/architecture.md,主流程,句子,306,E,test:e2e 场景 10,通知渠道由 `NOTIFICATION_PROVIDER` 二选一（`telegram` 默认或 `discord`）：Cron 按当前所选渠道检查 `telegram_done=false` 或 `discord_done=false`（仅要求 `backup_done=true`），并调用与首次通知相同的实现：缓存已有摘要时复用，只有正文时重新生成。
+74,docs/ai-maintenance/architecture.md,主流程,句子,104,D,,缓存中的 `summary` 保存摘要结果，便于中断后恢复模型、成功标记及错误原因。
+75,docs/ai-maintenance/architecture.md,主流程,句子,78,D,,解析失败或超过解析阈值时直接生成占位通知，不调用 AI；
+76,docs/ai-maintenance/architecture.md,主流程,句子,82,D,,可读正文由 `buildReadableEmailBody()` 生成：默认使用纯文本部分；
+77,docs/ai-maintenance/architecture.md,主流程,句子,141,D,,纯文本长度不到 HTML 转换后文本的一半时改用 HTML 文本，避免纯文本部分只有签名或占位文字时丢失正文。
+78,docs/ai-maintenance/architecture.md,主流程,句子,81,D,,可读正文为空时仍以发件人、收件人、主题和时间请求摘要。
+79,docs/ai-maintenance/architecture.md,主流程,句子,153,D,,摘要输入由 `buildSummaryInputText()` 生成，最多保留前 40000 个字符，首次通知、Cron 补偿和「返回摘要」共用这一上限；
+80,docs/ai-maintenance/architecture.md,主流程,句子,77,D,,`buildSummaryPrompt()` 另将收件人占位符限制在 1000 个字符内。
+81,docs/ai-maintenance/architecture.md,主流程,句子,42,D,,正文缓存仍保存完整可读正文。
+82,docs/ai-maintenance/architecture.md,主流程,句子,160,D,,首次通知或 Cron 补发取得 Telegram 消息编号或 Discord 消息编号与私信频道编号后，映射或完成状态写入失败会保存该编号。
+83,docs/ai-maintenance/architecture.md,主流程,句子,77,D,,后续重投、Cron 只修复该消息的映射和状态，不重新发送；
+84,docs/ai-maintenance/architecture.md,主流程,句子,36,D,,修复本身不依赖正文缓存。
+85,docs/ai-maintenance/architecture.md,主流程,句子,72,D,,单封邮件的补偿异常会记录日志，继续扫描其他邮件。
+86,docs/ai-maintenance/architecture.md,主流程,句子,110,D,,备份告警和 Gmail 授权告警均发往当前 `NOTIFICATION_PROVIDER` 并分别按自己的状态补偿；
+87,docs/ai-maintenance/architecture.md,主流程,句子,132,D,,备份已经成功时不再补发全部备份失败告警，计数和终止条件见 [运维说明](operations.md#cron-和补偿)。
+88,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,165,J,外部事实,直接投递到 Gmail、不经过 Email Routing 的邮件，由 Gmail 过滤器按 `deliveredto:` 加标签，`users.watch` 只监听该标签并发布到 Pub/Sub。
+89,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,105,J,外部事实,Worker 用 `messages.insert` 写入的备份没有 `Delivered-To` 邮件头，不会被过滤器选中。
+90,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,65,D,,设置步骤见 [Gmail 直收通知](../gmail-direct-setup.md)。
+91,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,58,D,,直收支持多个 Gmail 账号，账号以编号标识。
+92,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,207,D,,`getGmailDirectConfig()` 在设置了 `GMAIL_DIRECT_TOPIC` 时返回账号列表：账号 1 固定在首位，其后是 `Env` 中每个 `GMAIL_REFRESH_TOKEN_<编号>`（编号不小于 2）按数值排序。
+93,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,98,D,,账号 1 使用不带编号的变量、KV 键和处理编号，与主备份共用 refresh token；
+94,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,106,D,,其他账号由 `gmailAccountVar()` 拼出 `_<编号>` 变量名，KV 键和处理编号带 `:<编号>`。
+95,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,121,D,,所有账号共用 OAuth 客户端、Pub/Sub 主题、推送订阅和推送 token，access token 按账号分别缓存。
+96,docs/ai-maintenance/architecture.md,Gmail 直收流程,代码块,1258,E,test:e2e 场景 7,"flowchart TD ⏎   A[""Pub/Sub 推送 POST /gmail/push""] --> B{""已配置 GMAIL_DIRECT_TOPIC 且 token 匹配?""} ⏎   B -- ""否"" --> B1[""404 / 401""] ⏎   B -- ""是"" --> B2{""推送中的 emailAddress 与某个账号监听记录的邮箱地址一致?""} ⏎   B2 -- ""否"" --> B3[""404，Pub/Sub 按订阅设置重投""] ⏎   B2 -- ""是"" --> C[""ctx.waitUntil(syncGmailDirectMessages(该账号))，同步结束或"
+97,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,117,D,,Gmail 推送体的 `message.data` 是 base64 编码的 JSON，包含发生变化的 `emailAddress` 和 `historyId`。
+98,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,150,D,,`findGmailDirectAccount()` 按不区分大小写的邮箱地址逐个比对各账号监听记录中的 `emailAddress`，找到后只同步该账号；
+99,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,75,D,,`historyId` 不使用，实际新增邮件以保存的同步位置为准。
+100,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,143,D,,监听记录中的邮箱地址由 Cron 建立监听时调用 `getProfile` 写入，记录缺少地址时下一轮 Cron 会重新建立监听。
+101,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,93,D,,推送体无法解析或没有匹配的账号时返回 404，Pub/Sub 按订阅设置重投。
+102,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,121,D,,账号 1 的直收邮件处理编号为 `gmail:<Gmail 消息 ID>`，其他账号为 `gmail:<编号>:<Gmail 消息 ID>`。
+103,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,93,J,外部事实,收件地址取第一个 `Delivered-To` 邮件头，`rawSize` 取 Gmail 的 `sizeEstimate`。
+104,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,191,D,,状态写入 `backup_done=true`、`backup_provider=gmail`、`gmail_account`，通知成功后 `msgmap` 保存 `gmailAccount`，「删邮件+消息」据此在对应账号中移入垃圾箱；
+105,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,52,D,,没有 `gmailAccount` 的映射按账号 1 处理。
+106,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,83,D,,摘要、Telegram 发送、Cron 补偿和按钮与域名邮件共用同一实现。
+107,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,31,E,test:e2e 场景 14,整条链路对 Gmail 只读。
+108,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,149,P,可写 e2e：推送确认时限,匹配到账号后，推送入口等同步结束再返回 200，最多等待 8 秒（`PUSH_SYNC_WAIT_MS`），未完成的部分留在后台继续；
+109,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,60,D,,同步失败时也返回 200，Pub/Sub 不会因此重投。
+110,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,162,P,可写 e2e：推送确认时限,摘要通知由同步通过 `ctx.waitUntil()` 发起，与同步共用响应后 30 秒的后台时间，入口先等同步结束，通知就有完整的 30 秒。
+111,docs/ai-maintenance/architecture.md,Gmail 直收流程,句子,259,D,,Cron 在计划时间为 UTC 04:00（台北时间 12:00）的那一轮也逐个账号调用 `syncGmailDirectMessages()`，从读取监听和同步位置开始执行同样的流程，直收邮件间隔很长时同步位置不会因只靠推送更新而过期。
+112,docs/ai-maintenance/architecture.md,定时补偿流程,代码块,932,D,,"flowchart TD ⏎   A[""Cloudflare Cron */5 * * * *""] --> B[""scheduled()""] ⏎   B --> C[""runScheduledMaintenance()""] ⏎   C --> D{""cron:lock 获取成功?""} ⏎   D -- ""否"" --> E[""跳过本轮""] ⏎   D -- ""是"" --> F[""runTelegramCompensation()""] ⏎   F --> G[""扫描 processing:* 状态""] ⏎   G --> H[""按 NOTIFICATION_PROVIDER 补偿 telegram"
+113,docs/ai-maintenance/architecture.md,HTTP 路由,表格行,28,D,,| 路由 | 文件 | 说明 |
+114,docs/ai-maintenance/architecture.md,HTTP 路由,表格行,132,D,,| `GET /health` | `src/handlers/health.ts` | JSON 健康检查，只证明 HTTP 入口可响应，不检查发信绑定或 Secrets |
+115,docs/ai-maintenance/architecture.md,HTTP 路由,表格行,311,E,test:e2e 场景 12/15,| `POST /telegram/webhook` | `src/handlers/telegram-callback.ts` | Telegram callback webhook，需要 `TG_WEBHOOK_SECRET`；`NOTIFICATION_PROVIDER` 不是 `telegram` 时未带有效 secret 返回 404，带有效 secret 的点击提示已切换为 Discord（配置值无效时提示配置无效）并返回 200 |
+116,docs/ai-maintenance/architecture.md,HTTP 路由,表格行,241,E,test:e2e 场景 12/15,| `POST /discord/interactions` | `src/handlers/discord-interactions.ts` | Discord HTTP Interactions 入口；`NOTIFICATION_PROVIDER` 非 `discord` 或未配置 `DISCORD_PUBLIC_KEY` 时返回 404，Ed25519 签名校验不通过时返回 401 |
+117,docs/ai-maintenance/architecture.md,HTTP 路由,表格行,261,D,,| `POST /gmail/push` | `src/handlers/gmail-push.ts` | Pub/Sub 推送入口；未配置 `GMAIL_DIRECT_TOPIC` 时返回 404，查询参数 `token` 与 `GMAIL_DIRECT_PUSH_SECRET` 不一致时返回 401，推送中的邮箱地址没有匹配的账号时返回 404 |
+118,docs/ai-maintenance/architecture.md,HTTP 路由,句子,39,D,,摘要消息提供「原文」按钮；
+119,docs/ai-maintenance/architecture.md,HTTP 路由,句子,77,D,,Gmail 主备份成功或来自 Gmail 直收时另有「删邮件+消息」。
+120,docs/ai-maintenance/architecture.md,HTTP 路由,句子,81,D,,点「原文」后当前消息改为可读正文，并出现「返回摘要」。
+121,docs/ai-maintenance/architecture.md,HTTP 路由,句子,79,D,,「返回摘要」只更新当前渠道的这条消息，不写回 KV 缓存。
+122,docs/ai-maintenance/architecture.md,HTTP 路由,句子,45,D,,完整排版与附件在备份邮箱查看。
+123,docs/ai-maintenance/architecture.md,HTTP 路由,句子,105,D,,Telegram 按钮先调用 `answerCallbackQuery` 再执行操作，应答失败时不执行并返回 200；
+124,docs/ai-maintenance/architecture.md,HTTP 路由,句子,340,D,,Discord 交互须在 3 秒内响应：「原文」直接返回 `UPDATE_MESSAGE`（type 7），需要外部请求的「返回摘要」和「删邮件+消息」立即返回 `DEFERRED_UPDATE_MESSAGE`（type 6）并在 `ctx.waitUntil()` 后台完成编辑或删除，详见 [设计说明](design-decisions.md#telegramdiscord-与摘要输出)。
+125,docs/ai-maintenance/architecture.md,HTTP 路由,句子,89,D,,「删邮件+消息」应答后先删除 Telegram 消息，再在响应后处理 Gmail：
+126,docs/ai-maintenance/architecture.md,HTTP 路由,代码块,631,D,,"flowchart TD ⏎   A[""点击「删邮件+消息」""] --> H{""answerCallbackQuery 成功？""} ⏎   H -- ""否，点击已过期或请求失败"" --> I[""不执行操作，记录日志，返回 200，消息和 KV 保留""] ⏎   H -- ""是，不显示通知"" --> B{""deleteMessage 成功？""} ⏎   B -- ""是"" --> C[""删除 msgmap""] ⏎   C --> D[""ctx.waitUntil：Gmail 移入垃圾箱""] ⏎   D -- ""成功、404 或已在垃圾箱"" --> E[""删除正文缓存""] ⏎   D -- ""失败"""
+127,docs/ai-maintenance/architecture.md,核心服务模块,表格行,19,D,,| 模块 | 责任 |
+128,docs/ai-maintenance/architecture.md,核心服务模块,表格行,107,E,test:e2e 场景 11,| `processing-id.ts` | 从 Message-ID、收件人、Date、发件人、raw fallback 构造稳定处理 ID |
+129,docs/ai-maintenance/architecture.md,核心服务模块,表格行,85,D,,| `processing-state.ts` | `processing:<id>` 状态读写、TTL、阶段字段合并 |
+130,docs/ai-maintenance/architecture.md,核心服务模块,表格行,85,E,test:e2e 场景 9,| `kv-write.ts` | 处理状态、邮件缓存及消息映射的 KV 429 延迟重试 |
+131,docs/ai-maintenance/architecture.md,核心服务模块,表格行,132,D,,| `mime-parser.ts` | 两条入口共用的 `parseEmailForProcessing()`：解析阈值判断、postal-mime 解析与 degraded parse |
+132,docs/ai-maintenance/architecture.md,核心服务模块,表格行,45,D,,| `raw-email.ts` | 读取原始邮件 bytes |
+133,docs/ai-maintenance/architecture.md,核心服务模块,表格行,77,D,,| `backup-orchestrator.ts` | Gmail -> Cloudflare Email Sending 备份链路 |
+134,docs/ai-maintenance/architecture.md,核心服务模块,表格行,90,D,,| `gmail-auth.ts` | 按账号获取 Gmail OAuth access token 并分别缓存在内存中 |
+135,docs/ai-maintenance/architecture.md,核心服务模块,表格行,115,D,,| `gmail-api.ts` | 按账号发起 Gmail API 请求、401 后强制刷新 token 重试一次、错误原因解析 |
+136,docs/ai-maintenance/architecture.md,核心服务模块,表格行,118,D,,| `gmail-backup.ts` | Gmail `messages.insert`（multipart media upload，固定写入账号 1）和按账号 `trash` |
+137,docs/ai-maintenance/architecture.md,核心服务模块,表格行,186,D,,| `gmail-direct.ts` | Gmail 直收：发现直收账号、按推送邮箱地址匹配账号、逐账号 `users.watch` 续期、`history.list` 增量同步、读取邮件并进入通知 |
+138,docs/ai-maintenance/architecture.md,核心服务模块,表格行,80,D,,| `base64url.ts` | Gmail `raw` 字段与 Pub/Sub 推送体的 base64url 解码 |
+139,docs/ai-maintenance/architecture.md,核心服务模块,表格行,95,D,,| `cloudflare-email-fallback.ts` | Cloudflare Email Sending 兜底，附带原始 MIME 附件 |
+140,docs/ai-maintenance/architecture.md,核心服务模块,表格行,227,D,,| `notification-orchestrator.ts` | 待通知状态字段、准备正文缓存并启动后台通知；基于预存正文生成摘要、更新缓存、按 `NOTIFICATION_PROVIDER` 发送 Telegram 或 Discord、合并保存结果 |
+141,docs/ai-maintenance/architecture.md,核心服务模块,表格行,112,D,,| `telegram-compensation.ts` | Cron 扫描当前 `NOTIFICATION_PROVIDER` 未完成状态并补偿通知/告警 |
+142,docs/ai-maintenance/architecture.md,核心服务模块,表格行,107,D,,| `email-cache.ts` | `email:<uuid>` 缓存、`msgmap:<messageId>` 与 `msgmap:discord:<messageId>` 映射 |
+143,docs/ai-maintenance/architecture.md,核心服务模块,表格行,141,D,,| `telegram.ts` | Telegram Bot API `sendMessage` / `editMessageText`（`parse_mode: HTML`）、callback response 和 inline keyboard 构造 |
+144,docs/ai-maintenance/architecture.md,核心服务模块,表格行,139,E,test:e2e 场景 12/15,| `discord.ts` | Discord Bot API 私信发送、消息删除、交互原始消息编辑、按钮组件构造及 Web Crypto Ed25519 验签 |
+145,docs/ai-maintenance/architecture.md,核心服务模块,表格行,107,D,,| `email-summary.ts` | 按 `SUMMARY_PROVIDER` 分发到通用 OpenAI 兼容接口、OpenRouter 或 Gemini |
+146,docs/ai-maintenance/architecture.md,核心服务模块,表格行,116,D,,| `openai-summary.ts` / `chat-completions.ts` | 通用 Chat Completions 请求、参数透传及共用响应解析 |
+147,docs/ai-maintenance/architecture.md,核心服务模块,表格行,98,D,,| `openrouter-summary.ts` | OpenRouter Chat Completions 请求、ZDR 降级、摘要响应解析 |
+148,docs/ai-maintenance/architecture.md,核心服务模块,表格行,99,D,,| `gemini-summary.ts` | Gemini `generateContent` 请求（固定低思考）、摘要响应解析 |
+149,docs/ai-maintenance/architecture.md,核心服务模块,表格行,143,D,,| `summary-request.ts` | 三种摘要模式共用的超时、重试次数、可重试错误判断、`Retry-After` 解析及错误详情脱敏 |
+150,docs/ai-maintenance/architecture.md,核心服务模块,表格行,73,D,,| `summary-prompt.ts` | 默认中文摘要 prompt 和环境变量覆盖 |
+151,docs/ai-maintenance/architecture.md,核心服务模块,表格行,144,E,test:e2e 场景 7,| `reliability-alerts.ts` | Gmail fallback、critical backup、兜底回环、Gmail auth、Gmail 直收监听续期及同步位置重置告警 |
+152,docs/ai-maintenance/architecture.md,核心服务模块,表格行,93,D,,| `config.ts` | 环境变量读取与必填校验，Gmail 账号编号与变量名的对应 |
+153,docs/ai-maintenance/architecture.md,核心服务模块,表格行,40,D,,| `logging.ts` | 结构化日志输出 |
+154,docs/ai-maintenance/architecture.md,核心服务模块,表格行,57,D,,| `error-reason.ts` | Gmail 错误原因的格式校验 |
+155,docs/ai-maintenance/architecture.md,核心服务模块,表格行,96,D,,| `text-limit.ts` | 按字素边界限长，供 Telegram、Discord 发送和摘要输入共用 |
+156,docs/ai-maintenance/architecture.md,KV key 约定,表格行,31,D,,| Key / 前缀 | TTL | 用途 |
+157,docs/ai-maintenance/architecture.md,KV key 约定,表格行,163,D,,| `processing:<processingId>` | 每次写入后 24h | 邮件处理阶段状态、attempt、备份/摘要/Telegram/Discord 标记；补偿仍在更新时会续期 |
+158,docs/ai-maintenance/architecture.md,KV key 约定,表格行,148,D,,| `email:<uuid>` | 7d | 通知恢复和原文查看共用的正文、摘要文本、摘要结果及 metadata；UUID 在首次处理状态中确定 |
+159,docs/ai-maintenance/architecture.md,KV key 约定,表格行,134,D,,| `msgmap:<telegramMessageId>` | 7d | Telegram message -> email cache / Gmail message 映射；直收邮件另存 Gmail 账号编号 |
+160,docs/ai-maintenance/architecture.md,KV key 约定,表格行,138,D,,| `msgmap:discord:<discordMessageId>` | 7d | Discord 私信消息 -> email cache / 私信频道 / 本人用户 ID / Gmail message 映射 |
+161,docs/ai-maintenance/architecture.md,KV key 约定,表格行,111,D,,| `gmail:auth_alert` | 无过期时间 | Gmail auth 失效告警状态；Gmail 主备份再次成功时删除 |
+162,docs/ai-maintenance/architecture.md,KV key 约定,表格行,49,D,,| `cron:lock` | 默认 240s | Cron 防重入锁 |
+163,docs/ai-maintenance/architecture.md,KV key 约定,表格行,127,D,,| `telegram-compensation:final:*`、`discord-compensation:final:*` | 7d | 所选通知渠道的补偿最终失败告警去重 |
+164,docs/ai-maintenance/architecture.md,KV key 约定,表格行,158,E,test:e2e 场景 7,| `fallback-loopback:alert:<processingId>:<gmail_done\|gmail_failed>` | 7d | 兜底回环告警 dedupe，同一封副本重投时同一结果只告警一次 |
+165,docs/ai-maintenance/architecture.md,KV key 约定,表格行,218,D,,| `gmail-direct:watch`、`gmail-direct:<编号>:watch` | 无过期时间 | 账号 1 及其他编号账号的直收监听：主题、标签名、标签 ID、邮箱地址、到期时间和建立监听时的 `historyId` |
+166,docs/ai-maintenance/architecture.md,KV key 约定,表格行,232,D,,| `gmail-direct:cursor`、`gmail-direct:<编号>:cursor` | 无过期时间 | 对应账号的直收同步位置（`historyId`），推送或每日 Cron 同步成功后更新；缺失时从该账号监听记录的 `historyId` 开始 |
+167,docs/ai-maintenance/architecture.md,KV key 约定,表格行,144,D,,| `gmail-direct:watch_alert`、`gmail-direct:<编号>:watch_alert` | 24h | 对应账号的监听续期失败告警 dedupe，每天最多一次 |
+168,docs/ai-maintenance/architecture.md,状态字段阅读法,句子,72,D,,`processing:<id>` 保存邮件处理状态，也包含邮件元信息。
+169,docs/ai-maintenance/architecture.md,状态字段阅读法,句子,21,D,,排障常用字段：
+170,docs/ai-maintenance/architecture.md,状态字段阅读法,列表项,98,D,,- `backup_done` / `backup_provider` / `gmail_message_id` / `gmail_account` / `fallback_message_id`
+171,docs/ai-maintenance/architecture.md,状态字段阅读法,列表项,39,D,,- `backup_error` / `backup_error_chain`
+172,docs/ai-maintenance/architecture.md,状态字段阅读法,列表项,54,D,,- `fallback_alert_done` / `critical_backup_alert_done`
+173,docs/ai-maintenance/architecture.md,状态字段阅读法,列表项,140,D,,- `summary_done` / `summary_error` / `summary_error_detail` / `summary_privacy_downgraded` / `summary_fallback_model_used` / `summary_model`
+174,docs/ai-maintenance/architecture.md,状态字段阅读法,列表项,152,D,,- `telegram_done` / `telegram_stage` / `telegram_error` / `telegram_attempts` / `telegram_next_retry_at`（`NOTIFICATION_PROVIDER=telegram` 时使用）
+175,docs/ai-maintenance/architecture.md,状态字段阅读法,列表项,169,D,,- `discord_done` / `discord_stage` / `discord_error` / `discord_attempts` / `discord_next_retry_at` / `discord_channel_id`（`NOTIFICATION_PROVIDER=discord` 时使用）
+176,docs/ai-maintenance/architecture.md,状态字段阅读法,列表项,69,D,,- `parse_done` / `parse_skipped_reason` / `rawSize` / `maxParseBytes`
+177,docs/ai-maintenance/architecture.md,状态字段阅读法,列表项,47,D,,- `attempt_count` / `created_at` / `updated_at`
+178,docs/ai-maintenance/architecture.md,状态字段阅读法,句子,55,J,隐私规则,不要把 KV 中的完整值复制进文档或回复；
+179,docs/ai-maintenance/architecture.md,状态字段阅读法,句子,109,D,,排障证据只记录字段名、布尔值、计数、provider 名、sanitized reason 和 sanitized detail。
+180,docs/ai-maintenance/configuration-and-secrets.md,填写顺序,表格行,61,H,,| 分组 | 必须填写的内容 | 可以先不填的内容 |
+181,docs/ai-maintenance/configuration-and-secrets.md,填写顺序,表格行,71,H,,| 基础必填 | Gmail 的 3 项授权信息、`MAIL_KV` 绑定 | — |
+182,docs/ai-maintenance/configuration-and-secrets.md,填写顺序,表格行,161,H,,| 通知二选一 | 所选渠道的 3 项密钥；`NOTIFICATION_PROVIDER` 默认 `telegram`，选 `discord` 需显式指定 | 另一通知渠道的全部变量 |
+183,docs/ai-maintenance/configuration-and-secrets.md,填写顺序,表格行,184,H,,| AI 三选一 | 所选模式的模型和 API key；`SUMMARY_PROVIDER` 默认 `openai`，其他模式需显式指定 | 另外两家的全部变量；使用官方接口时的 Base URL |
+184,docs/ai-maintenance/configuration-and-secrets.md,填写顺序,表格行,162,H,,| 邮件兜底 | 使用 Cloudflare Email Sending 兜底时，补齐收发件地址和 `EMAIL` 绑定 | 暂不使用兜底时可省略；正式收信建议配置 |
+185,docs/ai-maintenance/configuration-and-secrets.md,填写顺序,表格行,187,H,,| Gmail 直收通知 | 启用时同时填写主题、标签和推送 token；每增加一个账号，补一组带编号的 refresh token 和标签 | 不需要直收通知时全部省略 |
+186,docs/ai-maintenance/configuration-and-secrets.md,填写顺序,表格行,109,H,,| 共用可选项 | 无 | 提示词、Gmail 用户标识、解析大小、重试次数等均有默认行为 |
+187,docs/ai-maintenance/configuration-and-secrets.md,填写顺序,句子,119,H,,例如选 Gemini，只需在基础配置之外设置 `SUMMARY_PROVIDER=gemini`、`GEMINI_MODEL` 和 `GEMINI_API_KEY`。
+188,docs/ai-maintenance/configuration-and-secrets.md,填写顺序,句子,99,H,,`GEMINI_BASE_URL` 默认使用 Google 官方地址，OpenAI 和 OpenRouter 的配置均可省略。
+189,docs/ai-maintenance/configuration-and-secrets.md,文件分工,列表项,125,H,,- `wrangler.example.jsonc`：公开模板，AI 模式按供应商分组，可选参数和发信兜底绑定以注释提供。
+190,docs/ai-maintenance/configuration-and-secrets.md,文件分工,列表项,199,H,,- `wrangler.jsonc`：本机私有配置，被 Git 忽略；保存 Worker 名称、KV ID 和发信绑定，`vars` 保存模式、模型、基础地址及可选参数。不要在其中填写 API key。
+191,docs/ai-maintenance/configuration-and-secrets.md,文件分工,列表项,176,H,,- `.dev.vars.example`：公开的本地密钥模板；复制为被忽略的 `.dev.vars` 后，填写基础必填组，只取消所选 AI 密钥及所需兜底配置的注释。
+192,docs/ai-maintenance/configuration-and-secrets.md,文件分工,列表项,99,H,,- Cloudflare Secrets：生产密钥，使用 `pnpm exec wrangler secret put 名称` 交互写入。
+193,docs/ai-maintenance/configuration-and-secrets.md,文件分工,句子,122,H,,下文的账号信息、API key、webhook 密钥和兜底邮箱地址，本地放 `.dev.vars`，生产用 Secret 保存。
+194,docs/ai-maintenance/configuration-and-secrets.md,文件分工,句子,95,H,,其他变量放在 `wrangler.jsonc` 的 `vars` 中，绑定放在对应的顶层配置项中。
+195,docs/ai-maintenance/configuration-and-secrets.md,文件分工,句子,47,H,,`.dev.vars` 不会自动成为生产 Secrets。
+196,docs/ai-maintenance/configuration-and-secrets.md,文件分工,句子,57,H,,维护中可按任务需要读取、使用真实配置；
+197,docs/ai-maintenance/configuration-and-secrets.md,文件分工,句子,57,H,,日志、文档、提交和回复只保留脱敏结果。
+198,docs/ai-maintenance/configuration-and-secrets.md,文件分工,句子,61,H,,不要把凭据放进 URL、命令行参数或公开示例。
+199,docs/ai-maintenance/configuration-and-secrets.md,文件分工,句子,36,H,,私有配置需自行安全备份。
+200,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,句子,38,H,,**通知渠道只启用其中一种。
+201,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,句子,158,H,,** `NOTIFICATION_PROVIDER` 在 `wrangler.jsonc` 的 `vars` 中取 `telegram`（默认）或 `discord`，代码按该变量选择唯一通知与告警渠道；
+202,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,句子,36,H,,部署前检查也会校验该值。
+203,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,句子,90,H,,Gmail 原件备份的 3 项始终必填，通知密钥只需准备所选渠道的 3 项：
+204,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,表格行,40,H,,| 变量 | 适用范围 | 填写内容 |
+205,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,表格行,74,H,,| `GMAIL_CLIENT_ID` | 始终必填 | 自己的 Google OAuth 客户端 ID |
+206,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,表格行,77,H,,| `GMAIL_CLIENT_SECRET` | 始终必填 | 同一个 OAuth 客户端的密钥 |
+207,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,表格行,78,H,,| `GMAIL_REFRESH_TOKEN` | 始终必填 | Gmail 授权账号的 refresh token |
+208,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,表格行,75,H,,| `TG_BOT_TOKEN` | `NOTIFICATION_PROVIDER=telegram` | Telegram Bot 密钥 |
+209,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,表格行,146,H,,| `TG_CHAT_ID` | `NOTIFICATION_PROVIDER=telegram` | 本人私聊 ID，必须是正整数字符串；不支持群组，先向 Bot 发送 `/start` |
+210,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,表格行,193,H,,| `TG_WEBHOOK_SECRET` | `NOTIFICATION_PROVIDER=telegram` | 自行生成随机字符串，使用字母、数字、下划线或短横线；注册 webhook 时将同一个值作为 `secret_token` |
+211,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,表格行,103,H,,| `DISCORD_BOT_TOKEN` | `NOTIFICATION_PROVIDER=discord` | Discord 开发者门户生成的 Bot 密钥 |
+212,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,表格行,161,H,,| `DISCORD_USER_ID` | `NOTIFICATION_PROVIDER=discord` | 本人的正整数 Discord 用户 ID；Bot 须与本人共处至少一个个人服务器以发起私信 |
+213,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,表格行,191,H,,| `DISCORD_PUBLIC_KEY` | `NOTIFICATION_PROVIDER=discord` | Discord 应用的 64 位十六进制 Ed25519 公钥；未切到 `discord` 或未设置公钥时 `/discord/interactions` 返回 404 |
+214,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,句子,133,H,,`MAIL_KV` 也是必填绑定，在 `wrangler.jsonc` 的 `kv_namespaces` 中填写 namespace ID 和本地开发使用的 preview ID。
+215,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,句子,117,H,,它保存处理状态、正文缓存、Telegram / Discord 消息映射、Cron 防重入标记和告警去重记录。
+216,docs/ai-maintenance/configuration-and-secrets.md,基础必填与通知二选一,句子,168,H,,Gmail 授权过程见 [Gmail 设置](../gmail-oauth-setup.md)，Bot 设置分别见 [Telegram 设置](../telegram-setup.md) 和 [Discord 设置](../discord-setup.md)。
+217,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,26,H,,**只配置其中一种。
+218,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,77,H,,** `SUMMARY_PROVIDER` 取 `openai`（默认）、`openrouter` 或 `gemini`。
+219,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,66,H,,代码按该变量选择实现，接口域名不会改变模式。
+220,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,39,H,,模型没有默认值，必须填写；
+221,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,50,H,,API key 只需准备当前模式对应的一项。
+222,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,表格行,137,H,,| `SUMMARY_PROVIDER` | 必填模型（`vars`） | 必填密钥（本地 `.dev.vars` / 生产 Secret） | 可选地址变量及默认值 |
+223,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,表格行,94,H,,| `openai` | `OPENAI_MODEL` | `OPENAI_API_KEY` | `OPENAI_BASE_URL=https://api.openai.com/v1` |
+224,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,表格行,113,H,,| `openrouter` | `OPENROUTER_MODEL` | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL=https://openrouter.ai/api/v1` |
+225,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,表格行,117,H,,| `gemini` | `GEMINI_MODEL` | `GEMINI_API_KEY` | `GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta` |
+226,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,69,H,,基础地址可省略或留空，使用上表中的官方默认值。
+227,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,86,H,,使用其他 OpenAI 兼容服务或代理时，需填写对应服务的基础地址。
+228,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,78,H,,地址必须使用 HTTPS，不包含账号密码、查询参数或 fragment；
+229,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,29,H,,末尾 `/` 会自动去掉。
+230,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,57,H,,填写基础路径即可，不要填完整方法路径。
+231,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,84,H,,代理也能看到请求内容和密钥，应由使用者自行选择可信服务。
+232,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,154,H,,缺少当前模式的模型或密钥，或填写的基础地址不合法时，三种模式都返回对应的 `*_config_invalid`，不发起摘要请求；
+233,docs/ai-maintenance/configuration-and-secrets.md,三种摘要模式,句子,93,H,,占位通知提示检查对应的模型、密钥和基础地址，原件备份不受影响。
+234,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,70,H,,最少在 `vars` 中配置以下内容，并写入 `OPENAI_API_KEY`：
+235,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,代码块,69,H,,"{ ⏎   ""SUMMARY_PROVIDER"": ""openai"", ⏎   ""OPENAI_MODEL"": ""YOUR_MODEL_ID"" ⏎ }"
+236,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,65,H,,`OPENAI_BASE_URL` 可省略，默认使用 OpenAI 官方地址。
+237,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,80,H,,认证使用 `OPENAI_API_KEY` Bearer，请求路径追加 `/chat/completions`。
+238,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,44,H,,请求固定发送 `reasoning_effort=low`。
+239,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,82,H,,该参数只对推理模型有效，不接受该参数的模型可能返回 400。
+240,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,65,H,,`OPENAI_EXTRA_BODY` 可省略，默认不传其他扩展参数。
+241,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,85,H,,"填写时使用 JSON 对象字符串，例如 `""{\""max_completion_tokens\"":1024}""`。"
+242,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,64,H,,不能覆盖程序管理的 `model`、`messages` 和 `stream`；
+243,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,45,H,,使用单条 user 消息和非流式请求。
+244,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,88,H,,`temperature`、token 上限等可选参数由使用者按模型的接口文档填写。
+245,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,59,H,,例如通过通用模式访问 OpenRouter，允许填写：
+246,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,代码块,189,H,,"{ ⏎   ""SUMMARY_PROVIDER"": ""openai"", ⏎   ""OPENAI_BASE_URL"": ""https://openrouter.ai/api/v1"", ⏎   ""OPENAI_MODEL"": ""YOUR_OPENROUTER_MODEL_ID"", ⏎   ""OPENAI_EXTRA_BODY"": ""{\""provider\"":{\""zdr\"":true}}"" ⏎ }"
+247,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,38,H,,此时密钥使用 `OPENAI_API_KEY`。
+248,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,114,H,,请求始终使用 `OPENAI_MODEL` 指定的模型，额外参数原样发送，重试沿用相同的 ZDR 设置。
+249,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,66,H,,配置检查校验模型名、基础地址和额外 JSON 参数。
+250,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,104,H,,缺少模型或密钥，或填写的基础地址、`OPENAI_EXTRA_BODY` 不合法时返回配置错误。
+251,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,32,H,,`OPENAI_EXTRA_BODY` 可留空。
+252,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,44,H,,响应读取 `choices[0].message.content`；
+253,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,57,H,,空内容、格式异常、输出截断均视为失败。
+254,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,80,H,,HTTP 错误只报告状态码，防止供应商错误正文泄露输入内容。
+255,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,143,H,,`finish_reason=content_filter` 或非空 `message.refusal` 视为供应商拒绝生成，返回 `openai_blocked` 并结束本次摘要调用；
+256,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,48,H,,响应中的残留文字不作为成功摘要。
+257,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,82,H,,超时、网络错误、408/409/425/429、5xx 和无效摘要最多尝试 3 次；
+258,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,43,H,,单次超时 12 秒，覆盖正文读取；
+259,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,35,H,,`Retry-After` 最多等待 2 秒。
+260,docs/ai-maintenance/configuration-and-secrets.md,通用 OpenAI 兼容模式,句子,139,H,,参考 [Chat Completions](https://developers.openai.com/api/reference/typescript/resources/chat/subresources/completions/methods/create)。
+261,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,74,H,,最少在 `vars` 中配置以下内容，并写入 `OPENROUTER_API_KEY`：
+262,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,代码块,88,H,,"{ ⏎   ""SUMMARY_PROVIDER"": ""openrouter"", ⏎   ""OPENROUTER_MODEL"": ""YOUR_OPENROUTER_MODEL_ID"" ⏎ }"
+263,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,24,H,,以下均为可选项：
+264,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,表格行,34,H,,| 变量 | 不填写时的行为 |
+265,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,表格行,65,H,,| `OPENROUTER_BASE_URL` | 使用 `https://openrouter.ai/api/v1` |
+266,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,表格行,74,H,,| `OPENROUTER_PROVIDERS` | 主模型由 OpenRouter 自动选择供应商 |
+267,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,表格行,76,H,,| `OPENROUTER_FALLBACK_MODEL` | 只使用主模型，不切换备用模型 |
+268,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,表格行,86,H,,| `OPENROUTER_FALLBACK_PROVIDERS` | 备用模型由 OpenRouter 自动选择供应商 |
+269,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,表格行,114,H,,| `OPENROUTER_ZDR` | 请求不携带 `provider` 参数；设为 `true` 或 `1` 时开启下述隐私路由行为 |
+270,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,84,H,,认证使用 `OPENROUTER_API_KEY` Bearer，请求路径追加 `/chat/completions`。
+271,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,81,H,,缺少模型或密钥，或填写的基础地址不合法时返回配置错误。
+272,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,125,H,,"每次请求发送单个 `model`、`max_tokens=2048`、`temperature=0.2` 和 `reasoning: { effort: ""low"", exclude: true }`。"
+273,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,62,H,,不支持 reasoning 的模型由 OpenRouter 忽略该参数。
+274,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,193,H,,配置备用模型后，主模型遇到网络、超时、403/408/409/425/429、5xx、路由不可用、无效响应、空摘要或截断等可切换错误时，下一次请求切备用模型。
+275,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,51,H,,普通的 401/402 状态错误直接结束请求。
+276,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,268,H,,通知生成流程会将实际响应模型写入 `summary_model`，并在备用模型生成摘要且通知完成后尝试发送模型切换告警，告警列出主模型、实际响应的备用模型和主模型的失败原因，例如 `openrouter_output_truncated`。
+277,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,180,H,,"`OPENROUTER_PROVIDERS` 和 `OPENROUTER_FALLBACK_PROVIDERS` 分别为主模型和备用模型填写逗号分隔的 OpenRouter 供应商标识，例如 `baseten/fast,fireworks/us`。"
+278,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,217,H,,"配置后，对应模型的请求携带 `provider: { order: [...], allow_fallbacks: false }`：OpenRouter 按列出的顺序选择供应商，前一家不可用时换下一家，不会转到列表以外的供应商；"
+279,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,57,H,,列出的供应商都不可用时，本次请求失败。
+280,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,60,H,,未配置的一方仍由 OpenRouter 自动选择供应商。
+281,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,211,H,,标识取自模型页供应商端点的 tag：带变体的写法（如 `fireworks/us`）只匹配该端点，只写供应商名（如 `fireworks`）会匹配该供应商的全部端点，包括 spot 等变体。
+282,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,137,H,,固定供应商应搭配不带 `~` 的固定版本模型 ID，别名切换到新版本后，列出的供应商不一定提供新版本。
+283,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,169,H,,`finish_reason=content_filter` 或非空 `message.refusal` 返回 `openrouter_blocked`，结束本次摘要调用，不重试、切换备用模型或放宽 ZDR 限制；
+284,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,48,H,,响应中的残留文字不作为成功摘要。
+285,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,119,H,,`OPENROUTER_ZDR=true` 或 `1` 时请求携带 `provider: { zdr: true }`，优先要求供应商不保留请求数据；
+286,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,126,H,,放宽限制后的重试不再携带 `zdr`，配置了固定供应商时，对应模型放宽后仍只走列出的供应商。
+287,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,157,H,,路由不可用指 OpenRouter 返回 HTTP 404，且错误正文提示 ZDR 或没有可用端点，例如开启 ZDR 后列出的供应商都不满足要求；
+288,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,82,H,,限流等其他状态的错误按各自的 HTTP 状态处理，429 照常重试。
+289,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,88,H,,主模型遇到 ZDR 路由不可用或 403 时，先切换到已配置的备用模型；
+290,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,62,H,,未配置备用模型时，在主模型上放宽 ZDR 限制。
+291,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,78,H,,备用模型遇到相同的路由错误时，在备用模型上放宽限制。
+292,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,101,H,,通知消息会显示隐私路由提示，首次通知、Cron 补发及“返回摘要”都适用；
+293,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,66,H,,通知流程用 `summary_privacy_downgraded` 记录这一行为。
+294,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,91,H,,账号级限制仍可能继续强制 ZDR，实际数据保留规则取决于最终路由。
+295,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,97,H,,详见 [OpenRouter 路由设置](https://openrouter.ai/docs/guides/routing/provider-selection)。
+296,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,86,H,,同一模型、同一 ZDR 设置下，每轮最多尝试 3 次，包含首次请求。
+297,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,75,H,,配置备用模型时，主模型在首次可切换错误后结束该轮；
+298,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,50,H,,备用模型和 ZDR 降级分别开始新一轮。
+299,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,104,H,,ZDR 路由不可用或 403 会立即结束当前 ZDR 轮次，其他瞬时错误按该轮上限重试。
+300,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,51,H,,整个摘要调用可能达到以下请求次数：
+301,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,表格行,50,H,,| ZDR 设置 | 单个模型 | 配置备用模型 |
+302,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,表格行,40,H,,| 关闭 | 最多 3 次 | 最多 4 次 |
+303,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,表格行,60,H,,| 开启且触发 ZDR 降级 | 最多 6 次 | 最多 7 次 |
+304,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,66,H,,这些是请求次数上限，实际次数取决于错误序列。
+305,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,55,H,,单次超时 12 秒，覆盖响应头和正文读取；
+306,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,35,H,,`Retry-After` 最多等待 2 秒。
+307,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,47,H,,整个调用还受 Worker 执行时间限制。
+308,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,133,H,,`pnpm verify:config` 和 `pnpm run deploy` 会查询公开模型列表，主模型或备用模型不存在时停止，不写文件。
+309,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,273,H,,配置 `OPENROUTER_PROVIDERS` 或 `OPENROUTER_FALLBACK_PROVIDERS` 时，还会查询对应模型的公开供应商端点列表，有供应商当前不提供该模型，或配置 `OPENROUTER_FALLBACK_PROVIDERS` 但未配置与主模型不同的备用模型时同样停止。
+310,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,97,H,,模型列表默认访问官方地址，可用本机环境变量 `OPENROUTER_MODELS_URL` 覆盖。
+311,docs/ai-maintenance/configuration-and-secrets.md,OpenRouter 专用模式,句子,61,H,,错误详情会脱敏、截断后用于 Telegram/KV 排障。
+312,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,70,H,,最少在 `vars` 中配置以下内容，并写入 `GEMINI_API_KEY`：
+313,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,代码块,76,H,,"{ ⏎   ""SUMMARY_PROVIDER"": ""gemini"", ⏎   ""GEMINI_MODEL"": ""YOUR_GEMINI_MODEL_ID"" ⏎ }"
+314,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,96,H,,`GEMINI_BASE_URL` 可省略，默认使用 `https://generativelanguage.googleapis.com/v1beta`；
+315,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,51,H,,仅使用代理等自定义入口时需要填写。
+316,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,71,H,,无需配置 OpenAI 或 OpenRouter 的模型、密钥和基础地址。
+317,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,97,H,,认证使用 `x-goog-api-key` 请求头，请求路径追加 `/models/{model}:generateContent`。
+318,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,181,H,,请求发送 `contents[].parts[].text`、`generationConfig.maxOutputTokens=2048` 和 `thinkingConfig.thinkingLevel=low`，`GEMINI_MODEL` 需使用支持 `thinkingLevel` 的模型。
+319,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,75,H,,响应跳过 `thought: true` 的内容，`MAX_TOKENS` 视为截断失败。
+320,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,148,H,,提示词被拦截，或响应包含 `SAFETY`、`RECITATION` 等已识别的拒绝原因时，返回 `gemini_blocked` 并结束本次摘要调用；
+321,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,48,H,,响应中的残留文字不作为成功摘要。
+322,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,32,H,,该模式使用 Gemini 配置；
+323,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,81,H,,缺少模型或密钥，或填写的基础地址不合法时返回配置错误。
+324,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,102,H,,瞬时错误最多尝试 3 次，单次超时 12 秒包含正文读取，`Retry-After` 最多 2 秒。
+325,docs/ai-maintenance/configuration-and-secrets.md,Gemini 原生模式,句子,93,H,,部署时检查模型名和基础地址，模型的实际可用性需要真实调用确认。
+326,docs/ai-maintenance/configuration-and-secrets.md,邮件兜底：按需配置,句子,51,H,,Gmail 主备份成功时不会读取这些配置；
+327,docs/ai-maintenance/configuration-and-secrets.md,邮件兜底：按需配置,句子,49,H,,Gmail 失败后尝试 Cloudflare Email Sending。
+328,docs/ai-maintenance/configuration-and-secrets.md,邮件兜底：按需配置,句子,91,H,,正式收信建议配置，减少 Gmail 授权失效或接口故障造成的备份失败。
+329,docs/ai-maintenance/configuration-and-secrets.md,邮件兜底：按需配置,表格行,37,H,,| 必填项 | 配置位置与要求 |
+330,docs/ai-maintenance/configuration-and-secrets.md,邮件兜底：按需配置,表格行,110,H,,| `BACKUP_EMAIL_TO` | 本地 `.dev.vars` / 生产 Secret；能独立收信，避免再次路由回本 Worker |
+331,docs/ai-maintenance/configuration-and-secrets.md,邮件兜底：按需配置,表格行,95,H,,| `CF_EMAIL_FROM` | 本地 `.dev.vars` / 生产 Secret；已验证的 Cloudflare 发件地址 |
+332,docs/ai-maintenance/configuration-and-secrets.md,邮件兜底：按需配置,表格行,139,H,,| `EMAIL` 绑定 | 取消 `wrangler.jsonc` 中 `send_email` 的注释；`allowed_sender_addresses` 包含 `CF_EMAIL_FROM` 使用的地址 |
+333,docs/ai-maintenance/configuration-and-secrets.md,邮件兜底：按需配置,句子,39,H,,这些变量和绑定没有默认值。
+334,docs/ai-maintenance/configuration-and-secrets.md,邮件兜底：按需配置,句子,153,H,,未配置兜底时，Gmail 失败后的兜底步骤会失败，随后记录失败原因、尝试通过所选通知渠道告警并让邮件处理报错；
+335,docs/ai-maintenance/configuration-and-secrets.md,邮件兜底：按需配置,句子,39,H,,此时原件备份完全依赖 Gmail。
+336,docs/ai-maintenance/configuration-and-secrets.md,邮件兜底：按需配置,句子,73,H,,发信账号设置见 [Gmail 与兜底设置](../gmail-oauth-setup.md)。
+337,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,107,H,,直接发到 Gmail 的邮件也生成摘要并通知所选渠道，可以同时监听多个 Gmail 账号。
+338,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,112,H,,未设置 `GMAIL_DIRECT_TOPIC` 时功能关闭，`/gmail/push` 返回 404，Cron 不调用 Gmail 监听接口。
+339,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,表格行,40,H,,| 变量 | 配置位置 | 填写内容 |
+340,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,表格行,156,H,,| `GMAIL_DIRECT_TOPIC` | `wrangler.jsonc` 的 `vars` | Pub/Sub 主题全名，格式 `projects/YOUR_GCP_PROJECT_ID/topics/YOUR_TOPIC`；所有账号共用 |
+341,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,表格行,151,H,,| `GMAIL_DIRECT_LABEL` | `wrangler.jsonc` 的 `vars` | 账号 1 的 Gmail 过滤器为直收邮件添加的标签名称；嵌套标签写完整路径 |
+342,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,表格行,175,H,,| `GMAIL_DIRECT_PUSH_SECRET` | 本地 `.dev.vars` / 生产 Secret | 自行生成的随机字符串，与 Pub/Sub 推送地址中的 `token` 参数一致；所有账号共用 |
+343,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,表格行,224,H,,| `GMAIL_REFRESH_TOKEN_<编号>` | 本地 `.dev.vars` / 生产 Secret | 第 2 个起的直收账号的 refresh token，编号从 2 开始，例如 `GMAIL_REFRESH_TOKEN_2`；使用与账号 1 相同的 OAuth 客户端取得 |
+344,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,表格行,140,H,,| `GMAIL_DIRECT_LABEL_<编号>` | `wrangler.jsonc` 的 `vars` | 对应编号账号的过滤器标签名称，例如 `GMAIL_DIRECT_LABEL_2` |
+345,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,102,H,,账号 1 是 Gmail 主备份写入的账号，使用 `GMAIL_REFRESH_TOKEN` 和 `GMAIL_DIRECT_LABEL`。
+346,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,172,H,,设置 `GMAIL_DIRECT_TOPIC` 后，Worker 把账号 1 和每个已设置的 `GMAIL_REFRESH_TOKEN_<编号>` 都视为直收账号，按编号从小到大逐个续期监听。
+347,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,39,H,,每个账号的标签变量为必填；
+348,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,114,H,,缺少时只有该账号的监听续期失败，并按账号每天最多告警一次，其他账号不受影响。
+349,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,90,H,,修改主题或某个账号的标签后，下一轮 Cron 重新建立该账号的监听。
+350,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,108,H,,编号与邮箱一一对应，监听记录、同步位置、处理编号和消息映射都按编号保存。
+351,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,51,H,,停用某个账号时保留其他账号的编号；
+352,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,42,H,,换成另一个邮箱时使用新编号。
+353,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,130,H,,Gmail 过滤器、Pub/Sub 主题授权、推送订阅和添加账号的步骤见 [Gmail 直收通知](../gmail-direct-setup.md)。
+354,docs/ai-maintenance/configuration-and-secrets.md,Gmail 直收通知：可选,句子,81,H,,这些值属于个人账号信息，只写在本机私有配置和 Secrets 中。
+355,docs/ai-maintenance/configuration-and-secrets.md,共用配置,句子,44,H,,**以下全部可选，一般无需填写。
+356,docs/ai-maintenance/configuration-and-secrets.md,共用配置,句子,55,H,,** 需要调整时加入 `wrangler.jsonc` 的 `vars`。
+357,docs/ai-maintenance/configuration-and-secrets.md,共用配置,表格行,52,H,,| 变量 | 省略时的默认值或行为 | 用途 |
+358,docs/ai-maintenance/configuration-and-secrets.md,共用配置,表格行,149,H,,| `GMAIL_USER_ID` | `me` | 原始 MIME 写入 OAuth 授权账号；Gmail 直收账号 1 也读取该账号，第 2 个起的账号固定使用 `me` |
+359,docs/ai-maintenance/configuration-and-secrets.md,共用配置,表格行,152,H,,| `SUMMARY_PROMPT` | 内置中文摘要提示词 | 自定义模板支持 `{{MAIL_TO}}`、`{{EMAIL_TEXT}}`，没放正文占位符时自动追加正文 |
+360,docs/ai-maintenance/configuration-and-secrets.md,共用配置,表格行,179,H,,| `MAX_PARSE_BYTES` | `10485760`（10 MiB） | 只限制 MIME 解析，不限制原始邮件读取和备份；Gmail 直收邮件的 `sizeEstimate` 超过该值时不下载原件 |
+361,docs/ai-maintenance/configuration-and-secrets.md,共用配置,表格行,94,H,,| `ENVIRONMENT` | `development`；示例设为 `production` | 仅为健康检查环境标识 |
+362,docs/ai-maintenance/configuration-and-secrets.md,共用配置,表格行,69,H,,| `CRON_LOCK_TTL_SECONDS` | `240` 秒 | KV 防重入标记有效期 |
+363,docs/ai-maintenance/configuration-and-secrets.md,共用配置,表格行,140,H,,| `NOTIFICATION_RETRY_LIMIT` | `3` | Cron 补偿采用的尝试次数上限，计数范围见 [运维说明](operations.md#cron-和补偿) |
+364,docs/ai-maintenance/configuration-and-secrets.md,维护约束,句子,49,D,scripts/verify-summary-config.mjs,配置检查使用 `jsonc-parser` 读取 JSONC。
+365,docs/ai-maintenance/configuration-and-secrets.md,维护约束,句子,72,E,,部署命令按所选模式检查配置，不修改本机配置文件。
+366,docs/ai-maintenance/configuration-and-secrets.md,维护约束,句子,116,E,,Telegram 回调须同时匹配 `TG_WEBHOOK_SECRET`、私聊类型、目标 chat ID、点击者 ID 及消息映射；
+367,docs/ai-maintenance/configuration-and-secrets.md,维护约束,句子,210,E,,Discord 交互须同时匹配 `DISCORD_PUBLIC_KEY` 的 Ed25519 签名、私信上下文（无 `guild_id`）、本人 `DISCORD_USER_ID`、私信频道 ID 及消息映射，才允许查看正文或操作 Gmail。
+368,docs/ai-maintenance/configuration-and-secrets.md,维护约束,句子,121,D,src/handlers/*,`back_summary` 使用当前配置重新生成摘要，只更新当前点击渠道的那条消息，不写回 KV 缓存；
+369,docs/ai-maintenance/configuration-and-secrets.md,维护约束,句子,39,E,,摘要失败不能影响原件备份。
+370,docs/ai-maintenance/configuration-and-secrets.md,维护约束,句子,63,E,,数据去向及缓存期限见 [隐私说明](../privacy.md)。
+371,docs/ai-maintenance/design-decisions.md,设计依据与可靠性边界,句子,66,J,,这份文档说明当前实现的设计原因和可靠性边界。
+372,docs/ai-maintenance/design-decisions.md,设计依据与可靠性边界,句子,108,J,,接口和配置细节分别见 [架构](architecture.md) 与 [配置说明](configuration-and-secrets.md)。
+373,docs/ai-maintenance/design-decisions.md,关键设计,表格行,34,J,,| 设计 | 原因 | 维护要求 |
+374,docs/ai-maintenance/design-decisions.md,关键设计,表格行,168,J,,| 原始邮件备份优先 | 邮件需要完整归档，摘要和通知可以稍后处理 | AI、通知渠道、缓存和告警失败不得撤销已经完成的备份 |
+375,docs/ai-maintenance/design-decisions.md,关键设计,表格行,190,J,,| Gmail 使用 `users.messages.insert` | 直接写入原始 MIME，减少二次投递受到认证和反垃圾策略影响的机会 | 保留原始字节与附件，使用用户 OAuth 授权 |
+376,docs/ai-maintenance/design-decisions.md,关键设计,表格行,213,J,,| Gmail 失败后尝试 Cloudflare Email Sending 兜底 | 在主备份不可用时尝试保存原件 | 兜底邮件必须附带 `original.eml`；供应商接受发送后停止备份链，最终投递仍需关注 |
+377,docs/ai-maintenance/design-decisions.md,关键设计,表格行,198,J,,| 按阶段记录处理状态 | 邮件重试时，已完成的备份和待完成的通知需要分别处理 | 读取到 `backup_done=true` 时跳过备份，继续处理未完成的通知或告警 |
+378,docs/ai-maintenance/design-decisions.md,关键设计,表格行,159,J,,| 通知由后台任务即时尝试，Cron 后续补偿 | 通知失败不应使整封邮件重新备份 | 保存状态和正文，让后续执行能够接手 |
+379,docs/ai-maintenance/design-decisions.md,关键设计,表格行,271,J,,| 原文只在本人 Bot 私聊/私信中查看 | 邮件正文和 Gmail 操作需要访问控制 | Telegram 检查 webhook secret、私聊类型、chat ID、点击者 ID 和映射；Discord 检查 Ed25519 签名、私信上下文、用户 ID、私信频道 ID 和映射 |
+380,docs/ai-maintenance/design-decisions.md,关键设计,表格行,310,J,,| 通知渠道由 `NOTIFICATION_PROVIDER` 二选一 | 与 `SUMMARY_PROVIDER` 一致，用单一配置项明确选择当前渠道，保留另一渠道密钥无需删除即可随时切换，避免双端重复提醒 | 出站摘要、告警、Cron 补偿及对应交互入口均以 `NOTIFICATION_PROVIDER` 为准 |
+381,docs/ai-maintenance/design-decisions.md,关键设计,表格行,255,J,,| Gmail 直收作为第二个邮件来源接入同一 Worker | 直收邮件需要与域名邮件相同的摘要、按钮和补偿，同一个 Bot 只能设置一个 webhook | 解析、待通知状态和通知启动由两条入口共用，不复制实现 |
+382,docs/ai-maintenance/design-decisions.md,关键设计,表格行,265,J,,| 直收由 Pub/Sub 推送唤醒 | 直收邮件很少，推送延迟低，没有邮件时只有每天一次的续期和同步请求 | 推送入口只读 Gmail，同步结束或等满 8 秒后确认；Cron 每天续期监听，并在台北时间 12:00 同步一次 |
+383,docs/ai-maintenance/design-decisions.md,关键设计,表格行,337,J,,| 多个直收账号共用一套客户端和推送设施，按编号区分 | 增加账号只需授权和标签，不必新建主题、订阅或推送入口；推送按邮箱地址只唤醒对应账号 | 账号 1 的变量、KV 键和处理编号保持不带编号；账号逻辑以账号列表循环实现，不按账号数量写分支 |
+384,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,131,J,,Gmail 通过 multipart media upload 上传原始字节，避免将整个原件放入 JSON 的 base64 字段后额外增加体积。
+385,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,74,J,,MIME 解析失败或超过解析阈值时，备份仍使用原始字节；
+386,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,57,J,,兜底正文中的占位说明不能代替原件附件。
+387,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,55,J,,供应商调用和 KV 状态保存分别处理异常。
+388,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,93,E,test:e2e 场景 8/9,供应商已经确认成功后，KV 写入失败不能触发另一家供应商再次发送。
+389,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,93,J,,成功结果保留在当前执行的状态中，通知阶段保存状态时会再次写入。
+390,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,99,E,test:e2e 场景 8/9,处理状态、正文缓存和消息映射遇到 KV 写入 429 时，等待 1 秒后重试一次。
+391,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,89,J,,`BACKUP_EMAIL_TO` 被路由回本 Worker 时，兜底邮件会被当成新邮件处理；
+392,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,100,J,,Gmail 仍然失败就会再发一封，邮件体积逐轮增大并重复调用 AI 和通知渠道。
+393,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,163,J,,兜底邮件带 `X-Processing-Id`，入站时据此或按 SMTP 收件地址等于 `BACKUP_EMAIL_TO` 识别回环副本，只写 Gmail，在第一轮停止转发。
+394,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,57,J,,该邮件头经外部邮箱自动转发通常会保留；
+395,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,96,J,,转发时被去掉则只能依靠收件地址识别，自动转发回本域名时无法识别。
+396,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,103,J,,外部发件人伪造该邮件头时，其邮件同样只写 Gmail 并触发告警，不生成摘要。
+397,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,81,J,,拦截只能停止循环和重复费用，兜底副本没有存到独立邮箱；
+398,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,131,J,,副本被拒收后能否保存取决于重投期间 Gmail 是否恢复，因此仍须把 `BACKUP_EMAIL_TO` 配置为外部邮箱。
+399,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,78,J,,原始邮件会完整读入内存，`MAX_PARSE_BYTES` 只限制 MIME 解析。
+400,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,95,J,,上传方式和解析降级无法消除 Worker 内存、执行时间及供应商大小限制。
+401,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,142,J,,Cloudflare Email Sending 的大小上限依据 2026-11-26 实测（提交 `b7f0964`，wrangler 4.143.0，`compatibility_date` 2026-04-27）。
+402,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,255,J,,测试用已部署的临时 Worker，按 `cloudflare-email-fallback.ts` 的结构发信：短正文加一个 `message/rfc822` 类型的 `original.eml` 附件，附件以 `ArrayBuffer` 传给 `send_email` 绑定，账号可以向未验证收件人发信。
+403,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,52,J,,附件为 18、19、24、24.9 MiB 时调用成功；
+404,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,203,J,,附件为 25.1 MiB 时两次都返回不带错误码的 `internal error`，25.5 MiB 和 26 MiB 返回 `E_VALIDATION_ERROR`（`email too large`），都不是官方错误表中的 `E_CONTENT_TOO_LARGE`。
+405,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,65,J,,上限按附件原始字节计算，与官方的 25 MiB 一致。
+406,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,153,J,,24.9 MiB 附件发往已验证目标地址和未验证的 Gmail 加号别名都已送达，送达状态以 GraphQL `emailSendingAdaptive` 事件为准；
+407,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,89,J,,Base64 编码后整封邮件约 34 MiB，收件方邮箱的接收上限需另行满足。
+408,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,120,J,,兜底代码不区分错误码，任何发送失败都记录失败并触发严重备份告警与 Email Routing 重试。
+409,docs/ai-maintenance/design-decisions.md,原件保存与状态写入,句子,178,J,,`wrangler dev` 的远程 `send_email` 绑定不能序列化 `ArrayBuffer` 附件，改传 Base64 字符串时 19 MiB 就会报错，大附件测试须使用已部署的 Worker。
+410,docs/ai-maintenance/design-decisions.md,通知恢复,句子,156,J,,首次处理状态初始化 `telegram_done: false`、通知缓存 ID 和下一次补偿时间，让 Cron 能在后台通知中断后识别待处理邮件。
+411,docs/ai-maintenance/design-decisions.md,通知恢复,句子,78,J,,原件备份完成后，先保存可读正文，再进入后台摘要任务。
+412,docs/ai-maintenance/design-decisions.md,通知恢复,句子,161,J,,Cron 仅为已完成备份的邮件补偿摘要通知：缓存已有摘要时优先复用，只有正文时重新生成摘要，并恢复相应的结果字段。
+413,docs/ai-maintenance/design-decisions.md,通知恢复,句子,42,J,,备份失败告警按各自状态补偿。
+414,docs/ai-maintenance/design-decisions.md,通知恢复,句子,63,J,,首次通知与 Cron 共用通知实现，复用已有摘要。
+415,docs/ai-maintenance/design-decisions.md,通知恢复,句子,123,J,,已取得消息编号后的映射或状态写入失败，会尝试保存消息编号，供后续只修复映射和状态。
+416,docs/ai-maintenance/design-decisions.md,通知恢复,句子,81,J,,解析失败或跳过大邮件解析时不请求 AI，直接发送占位通知。
+417,docs/ai-maintenance/design-decisions.md,通知恢复,句子,81,J,,可读正文为空时仍请求摘要，主题等邮件头常含有关键信息。
+418,docs/ai-maintenance/design-decisions.md,通知恢复,句子,50,J,,Cron 恢复依赖已经保存的状态和缓存。
+419,docs/ai-maintenance/design-decisions.md,通知恢复,句子,99,J,,KV 持续不可写或缓存已过期时，定时任务无法从未保存的数据中恢复通知。
+420,docs/ai-maintenance/design-decisions.md,通知恢复,句子,51,J,,已保存消息编号时可以单独修复映射；
+421,docs/ai-maintenance/design-decisions.md,通知恢复,句子,57,J,,消息编号也未能保存时，仍可能重复发送。
+422,docs/ai-maintenance/design-decisions.md,通知恢复,句子,57,J,,供应商已经确认成功的原件备份仍然保留。
+423,docs/ai-maintenance/design-decisions.md,通知恢复,句子,74,E,test:e2e 场景 6,备份重试成功后，Cron 停止补发旧的全部备份失败告警。
+424,docs/ai-maintenance/design-decisions.md,通知恢复,句子,167,J,,Telegram 与 Discord 请求默认 10 秒超时，严重备份失败告警每次请求使用 2.5 秒，超时通过 AbortController 取消网络请求及正文读取。
+425,docs/ai-maintenance/design-decisions.md,通知恢复,句子,107,J,,Discord 在新实例上要先创建私信频道再发消息，严重告警最多两次请求，约 5 秒。
+426,docs/ai-maintenance/design-decisions.md,通知恢复,句子,57,J,,取消请求无法撤回服务端已经接受的消息；
+427,docs/ai-maintenance/design-decisions.md,通知恢复,句子,45,J,,响应丢失时仍无法确认是否送达。
+428,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,87,J,,Gmail 直收用 `deliveredto:` 过滤器加标签，`users.watch` 只监听该标签。
+429,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,219,J,,2026-10-18 用真实邮件核对：Worker 用 `messages.insert` 写入的备份没有 `Delivered-To` 邮件头，SMTP 投递到 Gmail 的邮件第一行是 `Delivered-To: <Gmail 地址>`，因此备份不会被选中。
+430,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,154,J,,同日生产环境端到端验证中，直收邮件经推送完成摘要通知和移入垃圾箱，域名邮件写入 Gmail 备份后没有触发推送。
+431,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,145,J,,推送内容只当作唤醒信号，实际新增邮件按 `history.list` 和保存的同步位置读取，重复或乱序推送不会漏处理。
+432,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,58,J,,入口等同步结束再返回 200，最多等待 8 秒。
+433,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,114,J,,Workers 的后台任务只能在响应后再运行 30 秒，同步和它发起的摘要通知共用这段时间；
+434,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,105,J,,同步因等待外部请求耗时较长时，通知可能在发送前被取消，只能等 Cron 补偿。
+435,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,52,J,,先等同步结束，通知就有完整的 30 秒。
+436,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,169,J,,8 秒低于推送订阅默认的 10 秒确认期限，同步更慢时剩余部分转入后台继续，同步加通知超过响应后 30 秒的部分仍由 Cron 补偿。
+437,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,156,J,,同步失败时同样返回 200，Pub/Sub 只会因 404、401 或入口异常重投，订阅设置的指数退避和 10 分钟保留期限制重投次数。
+438,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,125,J,,整条链路只调用 Gmail 读取接口，处理结果不会产生新的 Gmail 变化，推送和处理不会相互触发。
+439,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,147,J,,单封邮件失败时同步位置不前进，后续推送或每日 Cron 同步重新拉取，已处理的邮件按各账号的处理编号跳过。
+440,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,134,J,,需要一直运行的部分只有 Cron 续期，频率固定为每 5 分钟检查一次 KV，通常每天调用一次 `users.watch`；
+441,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,75,J,,失败重试同样受 Cron 频率限制，没有自我调度的定时器。
+442,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,72,J,,Gmail 官方说明历史记录通常至少保留一周，可能更短；
+443,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,163,J,,直收邮件可能相隔数周，只靠推送更新同步位置时，下一封邮件到达时位置可能已经过期，Worker 只能重置并跳过这封邮件。
+444,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,172,J,,因此 Cron 在计划时间为 UTC 04:00（台北时间 12:00）的那一轮同步一次，让同步位置每天更新，也让失败的邮件不必等待下一次推送。
+445,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,81,J,,时间固定在中午，同步出的通知当天下午有时间查看和处理。
+446,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,93,J,,同步按计划时间判断，与续期结果无关，监听过期时仍能读取新邮件；
+447,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,75,J,,每天只执行一次，减少与推送同步并发造成的重复通知。
+448,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,75,J,,这一轮因 Cron 锁被占用而跳过或同步失败时，等到次日。
+449,docs/ai-maintenance/design-decisions.md,Gmail 直收,句子,181,J,,直收邮件不写入备份，状态以 `backup_provider=gmail`、Gmail 消息 ID 和账号编号表示原件位置，因此可以复用通知、补偿和移入垃圾箱的实现。
+450,docs/ai-maintenance/design-decisions.md,多账号,句子,122,J,,直收账号由 `GMAIL_REFRESH_TOKEN_<编号>` 是否存在决定，账号 1 是主备份账号，始终在列表首位。
+451,docs/ai-maintenance/design-decisions.md,多账号,句子,265,J,,所有账号共用 OAuth 客户端、Pub/Sub 主题、推送订阅和推送 token：Gmail 要求监听的主题已授权 `gmail-api-push@system.gserviceaccount.com` 发布，多个邮箱可以监听同一主题，推送体中的 `emailAddress` 标明来源邮箱；
+452,docs/ai-maintenance/design-decisions.md,多账号,句子,118,J,,共用后一个推送入口和一组 token 即可服务所有账号，每个账号只需单独授权和设置标签。
+453,docs/ai-maintenance/design-decisions.md,多账号,句子,165,J,,一个主题的推送都到达同一入口，入口用推送体中的 `emailAddress` 匹配建立监听时由 `getProfile` 记录的地址，只同步对应账号。
+454,docs/ai-maintenance/design-decisions.md,多账号,句子,168,J,,逐个唤醒所有账号也能读到新邮件，但每次推送都会对每个账号调用 `history.list`，多个账号并发同步还会增加重复通知的机会。
+455,docs/ai-maintenance/design-decisions.md,多账号,句子,86,J,,地址尚未记录时返回 404 让 Pub/Sub 重投，不回退为同步全部账号；
+456,docs/ai-maintenance/design-decisions.md,多账号,句子,154,J,,最长 10 分钟的重投窗口覆盖 5 分钟一次的 Cron 续期，重投用尽的邮件仍会在该账号的下一次推送或每日同步中读取。
+457,docs/ai-maintenance/design-decisions.md,多账号,句子,210,J,,账号 1 沿用原有的变量名、KV 键 `gmail-direct:watch|cursor|watch_alert` 和处理编号 `gmail:<id>`，从单账号版本升级时不需要改配置，已有同步位置和处理状态继续有效；
+458,docs/ai-maintenance/design-decisions.md,多账号,句子,87,J,,旧监听记录没有邮箱地址，下一轮 Cron 会重新建立监听补上地址。
+459,docs/ai-maintenance/design-decisions.md,多账号,句子,127,J,,其他账号的键和处理编号带编号，同一封邮件不会因不同账号的消息 ID 碰撞而被误判为已处理。
+460,docs/ai-maintenance/design-decisions.md,多账号,句子,75,J,,编号写入处理状态和 `msgmap`，删除按钮在对应账号执行；
+461,docs/ai-maintenance/design-decisions.md,多账号,句子,68,J,,没有编号的旧映射和域名邮件主备份都属于账号 1。
+462,docs/ai-maintenance/design-decisions.md,多账号,句子,131,J,,Cron 按编号顺序串行续期和同步各账号，单个账号失败只记录日志并按账号告警，不中断其他账号。
+463,docs/ai-maintenance/design-decisions.md,多账号,句子,126,J,,监听有效期内续期只读 KV，账号增加时的主要开销是每天各一次的 `users.watch` 和每日同步请求。
+464,docs/ai-maintenance/design-decisions.md,多账号,句子,71,J,,`GMAIL_USER_ID` 只作用于账号 1，其他账号固定使用 `me`。
+465,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,84,J,,“删邮件+消息”只在 Gmail 主备份成功或来自 Gmail 直收时出现。
+466,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,71,J,,点击后先删除当前渠道的 Bot 消息，让消息立即消失。
+467,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,138,J,,Gmail 查询和移入垃圾箱共需两次请求，实例新启动时还要先换取访问令牌，因此放到响应后的后台执行。
+468,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,78,J,,查询返回 404 或已有 `TRASH` 标签时，视为 Gmail 操作已完成。
+469,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,175,J,,消息删除后原按钮无法再用来重试，所以后台失败时在对应渠道另发一条带重试按钮的提示，并为它写入指向同一 Gmail 邮件的映射；
+470,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,43,J,,正文缓存保留到 Gmail 处理成功。
+471,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,93,J,,消息删除失败时消息和按钮仍在，当场处理 Gmail，KV 全部保留供重试。
+472,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,155,J,,已知限制：后台任务只有响应后 30 秒，Gmail 请求卡住超过这段时间时任务被中止，邮件留在 Gmail 中且不会收到提示；
+473,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,42,J,,提示本身发送失败时只留日志。
+474,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,59,J,,走 Cloudflare Email Sending 兜底时不显示该按钮。
+475,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,42,J,,Telegram 按钮回调先应答再执行。
+476,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,167,J,,`CallbackQuery` 不带点击时间，Worker 只能用 `answerCallbackQuery` 的结果判断点击是否仍然有效，应答失败时丢弃这次点击并返回 200。
+477,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,289,J,,依据是 2026-11-06 的生产记录（Worker 版本 `dd1b8bf8`，时间为台北时间）：`getWebhookInfo` 的 `last_synchronization_error_date` 为 23:22:51，积压的点击在同一秒到达 Worker，此前 22:57 起没有回调请求，消息和 Gmail 邮件因此被延迟处理。
+478,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,170,J,,这些回调应答失败后 Worker 返回 500，Telegram 按指数退避重试，生产记录中的间隔增长到 64 秒，排在后面的点击到 23:25:22 才送达。
+479,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,113,J,,开源 Bot API 代码中 `callback_query` 更新的有效期为 150 秒，同一用户共用一个投递队列。
+480,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,135,J,,已用无效回调 ID 确认 Telegram 的响应是 HTTP 400、`query is too old and response timeout expired or query ID is invalid`。
+481,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,137,J,,已知限制：官方没有公布应答窗口的长度，目前只观察到点击约 151 秒后应答失败，尚未测出准确时长。
+482,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,96,J,,Telegram 暂时不可用导致应答失败时，有效点击同样被丢弃，需要重新点。
+483,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,130,J,,应答之后才发生的失败无法再用 callback 通知提示：「原文」和「返回摘要」编辑失败时只留日志；
+484,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,58,J,,消息删不掉时另发消息告知 Gmail 处理结果。
+485,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,238,J,,Discord 采用 HTTP Interactions（`POST /discord/interactions`）而非 Gateway WebSocket，契合无常驻连接的 Workers 运行模型，并使用运行时内置的 Web Crypto `Ed25519` 校验请求头签名，不引入额外依赖。
+486,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,514,J,,2026-12-03 生产部署（Worker 版本 `22cfb3eb`，wrangler 4.143.0，`compatibility_date` 2026-04-27）完成端到端实测：通过 Discord 官方 `PATCH /applications/@me` 完成交互端点在线验签，私信接收验证码摘要后，在 Discord Web 实测点击「原文」即时切换为 Embed 原文视图、点击「返回摘要」由后台请求 OpenRouter 重新生成摘要并清空 Embed 恢复普通消息，实际入站邮件与 `NOTIFICATION_PROVIDER=discord` 单通道投递均验证正常。
+487,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,47,J,,Discord 通知与交互有四项专门设计：
+488,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,列表项,474,J,,- **私信渠道与服务器前置条件**：摘要与告警统一通过 `POST /users/@me/channels` 发往本人私信（DM），不在服务器频道内发消息，既保证每条验证码和摘要都能直接触发桌面与移动端推送通知，又避免服务器成员误看邮件或点击按钮。Discord 平台要求 Bot 与收信用户至少同处一个服务器且开启成员私信权限，否则返回 HTTP 403 / `50007`（记录为 `discord_cannot_dm_user`）。
+489,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,列表项,465,J,,- **摘要用 `content`、原文用 `embed.description`**：Discord 对空 `content` 仅含 Embed 的 Bot 消息不在系统推送通知横幅中展示 Embed 文本；普通 `content` 上限为 2000 字符，足以完整容纳摘要和验证码，因此首次通知、「返回摘要」和告警写入 `content`；点「原文」时无需再次推送通知，切换为上限 4096 字符的 `embeds[0].description`，与 Telegram 的 4096 字符预览容量对齐。
+490,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,列表项,411,J,,- **转义后限长与防预览注入**：Discord 按包含转义反斜杠在内的原始字符数校验长度。发送层先逐行转义 Markdown 控制符、保留验证码行单反引号码值、将裸 URL 包成 `<url>` 抑制链接卡片且不破坏地址中的下划线，并固定 `allowed_mentions: { parse: [] }`，最后在转义结果上按字素边界裁剪并剥离末尾悬空的单个反斜杠。
+491,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,列表项,398,J,,- **3 秒交互时限**：Discord 要求 HTTP 交互在 3 秒内响应。「原文」只读 KV，直接返回 `UPDATE_MESSAGE`（type 7）一次往返完成切换；「返回摘要」涉及 AI 调用、「删邮件+消息」涉及外部接口调用，均立即返回 `DEFERRED_UPDATE_MESSAGE`（type 6），再由 `ctx.waitUntil()` 在后台更新交互原始消息或删除消息并操作 Gmail。
+492,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,61,J,,已知限制：后台任务在响应后最多运行 30 秒。
+493,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,256,J,,「返回摘要」的单次 AI 请求超时为 12 秒，遇到超时重试、备用模型或 ZDR 降级时总耗时可能超过 30 秒，任务被中止后消息停在原文视图，没有提示，也不会留下 `discord_interaction_edit_failed` 日志；
+494,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,39,J,,再点一次「返回摘要」即可。
+495,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,81,J,,Telegram 的「返回摘要」在 webhook 请求内完成，不受这一限制。
+496,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,88,J,,Telegram 消息通过 `sendMessage` / `editMessageText` 和 `parse_mode: HTML` 发送。
+497,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,97,J,,发送层转义正文、保留段落空行，并将验证码转换成 `<code>` 供用户复制。
+498,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,69,J,,调整渲染方式时须核对段落显示和验证码复制效果。
+499,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,129,J,,摘要和原文统一在发送层按字素边界限长，保留截断说明，防止长邮件头或正文中的表情被拆开。
+500,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,98,J,,交给 AI 的摘要输入同样按字素边界最多保留前 40000 个字符并附省略说明；
+501,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,120,J,,提示词中的收件人占位符会出现多次，另按地址边界最多保留 1000 个字符并以“等”结尾。
+502,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,99,J,,任何人都能向路由地址发信，限长用来控制单封超长邮件产生的模型费用。
+503,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,141,J,,首次摘要因解析失败或大邮件被跳过时，缓存中没有正文，“返回摘要”沿用首次通知的说明，不请求 AI。
+504,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,102,J,,默认提示词要求描述性文字使用简体中文，验证码等需要复制的值保持原样。
+505,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,102,J,,链接验证与实际码值分别处理，退订提示只在邮件明确提供相关信息时出现。
+506,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,120,J,,自定义提示词的占位符替换按字面插入邮件内容，避免正文里的特殊字符被当成替换指令。
+507,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,249,J,,三种摘要模式由 `SUMMARY_PROVIDER` 明确选择，均固定请求低思考强度，不按模型名区分：摘要任务不需要深度推理，默认思考强度会让单次耗时接近 12 秒超时，供应商稍有波动就会连续超时。
+508,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,133,J,,OpenRouter 的备用模型切换和 ZDR 限制放宽有各自的处理规则，详见 [配置说明](configuration-and-secrets.md)。
+509,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,90,J,,单次摘要请求的超时覆盖响应头和正文读取，截断响应按失败处理。
+510,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,115,J,,OpenRouter 和 Gemini 原生模式的输出上限统一为 2048 token，思考 token 与正文共用这一上限。
+511,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,292,J,,依据是 2026-11-16 至 11-17 的 OpenRouter 调用日志（Worker 版本 `39672ab3`，上限 500，台北时间）：`~google/gemini-flash-latest` 当时指向 `google/gemini-4-hydrogen-20261112`，低思考强度下 4 次摘要分别用掉 330–497 个思考 token，正文约 55 token；
+512,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,118,J,,其中 23:41 和 00:08 两次思考用掉 497 个，结束原因为 `length`，按截断失败切到了备用模型。
+513,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,212,J,,OpenRouter 主模型使用思考不强制开启的固定版本 `deepseek/deepseek-v4.1-flash-1017`，通过 `OPENROUTER_PROVIDERS` 按顺序固定为 `together`、`crusoe/fp8`、`fireworks/us`、`baseten/fast`；
+514,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,116,J,,备用模型使用 `~google/gemini-flash-latest`，由 OpenRouter 自动路由到当前最新 Gemini Flash 模型。
+515,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,186,J,,配置备用模型后，Worker 对主模型只发起一次请求，OpenRouter 在该次请求内按顺序尝试列出的供应商，全部失败或响应异常时切换到备用模型。
+516,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,147,J,,别名指向新版本后，第三方供应商不会同时全部上线，主模型使用固定版本才能让固定的供应商列表持续有效；
+517,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,89,J,,`~google/gemini-flash-latest` 由 Google 端点提供，无需固定第三方供应商。
+518,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,136,J,,此前使用强制思考的 `x-ai/grok-4.7` 时，2026-11-17 的 OpenRouter 日志中单次约 7–12 秒，接近 12 秒超时上限。
+519,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,215,J,,`deepseek/deepseek-v4.1-flash-1017` 的供应商依据 2026-11-17 该模型在 OpenRouter 模型页的数据挑选：排除声明为 fp4、mxfp4 量化的端点（Sail Research、Relace、OpenInference、Wafer）；
+520,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,38,J,,排除可用率 95.4% 的 CoreWeave；
+521,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,115,J,,Fireworks 只写 `fireworks/us`，因为 `fireworks` 会同时匹配当时处于降级状态的 `fireworks/spot`；
+522,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,42,J,,DeepSeek 官方端点当时不可路由。
+523,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,142,J,,入选的 4 个端点当时可用率均为 100%，OpenRouter AutoExacto 质量测试的 GPQA Diamond 为 89.7–90.8，自动路由为 90.0；
+524,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,99,J,,Baseten (Fast) 的量化方式未公开，质量测试成绩不低于自动路由，因此保留。
+525,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,207,J,,顺序依据同日本机实测：通过生产使用的代理地址，按实际摘要参数逐家单独固定供应商请求 `deepseek/deepseek-v4.1-flash-1017`，每家 3 次，耗时含响应正文读取。
+526,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,159,J,,Together 约 1.6–2.1 秒，Crusoe 约 1.8–3.0 秒，Fireworks US 约 2.7–3.7 秒，均成功且结束原因为 `stop`，思考 token 为 234–509 个。
+527,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,109,J,,Baseten (Fast) 页面吞吐量最高，但 3 次中 2 次返回 429（上游限流），因此排在最后。
+528,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,176,J,,按当时 Baseten 排第一的完整列表请求 2 次，均由第二家 Fireworks 返回，前面的供应商不可用时 OpenRouter 会在同一次请求内转到下一家。
+529,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,53,J,,OpenRouter 路由不可用的判断要求 HTTP 404。
+530,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,141,J,,同日实测的错误样本：ZDR 过滤后没有端点、固定的供应商不提供该模型时，均返回 404 和 `No endpoints found`；
+531,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,29,J,,无效模型 ID 返回 400。
+532,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,260,J,,Baseten 上游限流返回 429，正文的修复建议里写有 provider routing 和 openrouter.ai 链接，只按“provider”加“route”的文字判断时会误判为 ZDR 路由不可用，导致不重试，开启 ZDR 时还会无故放宽隐私限制。
+533,docs/ai-maintenance/design-decisions.md,Telegram、Discord 与摘要输出,句子,98,J,,原文在本人 Bot 私聊中显示为可读文本，完整排版与附件在备份邮箱查看。
+534,docs/ai-maintenance/design-decisions.md,验证方法与限制,句子,146,E,CI 与 pre-commit 执行,`pnpm typecheck` 检查类型，`pnpm build` 使用示例配置打包，`pnpm check:public --ref <提交>` 检查指定提交中的公开文件。
+535,docs/ai-maintenance/design-decisions.md,验证方法与限制,句子,111,J,,实际收信、备份和 Telegram 按钮行为按 [运维文档](operations.md#更新部署与回滚) 验证。
+536,docs/ai-maintenance/design-decisions.md,验证方法与限制,句子,90,J,,验证记录应标明代码版本、日期、运行环境、覆盖场景及脱敏结果。
+537,docs/ai-maintenance/design-decisions.md,验证方法与限制,句子,57,J,,类型检查、打包和本地模拟各有适用范围；
+538,docs/ai-maintenance/design-decisions.md,验证方法与限制,句子,81,J,,外部账号、真实投递和供应商故障需要对应的实际运行证据。
+539,docs/ai-maintenance/design-decisions.md,验证方法与限制,句子,105,J,,KV 状态合并使用非原子的读改写，`cron:lock` 也只起到降低重复执行概率的作用。
+540,docs/ai-maintenance/design-decisions.md,验证方法与限制,句子,117,J,,并发时可能丢失更新或重复处理、发送通知，当前实现不提供严格的“恰好一次”保证。
+541,docs/ai-maintenance/design-decisions.md,验证方法与限制,句子,54,J,,生产故障注入需要明确授权和回滚方式。
+542,docs/ai-maintenance/design-decisions.md,验证方法与限制,句子,146,J,,排障记录只保留脱敏后的状态、错误类别和必要元信息，不保存邮件正文、原始 MIME、完整供应商响应或凭据。
+543,docs/ai-maintenance/maintenance-guide.md,修改前先确认任务类型,句子,36,D,,仓库文件换行符只使用 LF。
+544,docs/ai-maintenance/maintenance-guide.md,修改前先确认任务类型,表格行,19,D,,| 任务 | 先看 |
+545,docs/ai-maintenance/maintenance-guide.md,修改前先确认任务类型,表格行,127,D,,| 改邮件接收、解析、幂等 | `src/handlers/email.ts`、`processing-id.ts`、`processing-state.ts`、`mime-parser.ts` |
+546,docs/ai-maintenance/maintenance-guide.md,修改前先确认任务类型,表格行,144,D,,| 改 Gmail 或备份兜底 | `backup-orchestrator.ts`、`gmail-auth.ts`、`gmail-api.ts`、`gmail-backup.ts`、`cloudflare-email-fallback.ts` |
+547,docs/ai-maintenance/maintenance-guide.md,修改前先确认任务类型,表格行,233,P,可写 e2e：直收只读、按账号操作,| 改 Gmail 直收 | `src/handlers/gmail-push.ts`、`gmail-direct.ts`、`config.ts`（账号编号与变量名）、`gmail-auth.ts`、`gmail-api.ts`、`mime-parser.ts`、`notification-orchestrator.ts`、`docs/gmail-direct-setup.md` |
+548,docs/ai-maintenance/maintenance-guide.md,修改前先确认任务类型,表格行,239,D,,| 改摘要或 Telegram / Discord 通知 | `notification-orchestrator.ts`、`email-summary.ts`、`summary-request.ts`、`openai-summary.ts`、`openrouter-summary.ts`、`gemini-summary.ts`、`telegram.ts`、`discord.ts`、`email-cache.ts` |
+549,docs/ai-maintenance/maintenance-guide.md,修改前先确认任务类型,表格行,158,D,,| 改 Telegram 或 Discord 按钮 | `telegram-callback.ts`、`discord-interactions.ts`、`telegram.ts`、`discord.ts`、`email-cache.ts`、`gmail-backup.ts` |
+550,docs/ai-maintenance/maintenance-guide.md,修改前先确认任务类型,表格行,171,D,,| 改 Cron 补偿 | `cron-monitor.ts`、`telegram-compensation.ts`、`processing-state.ts`、`reliability-alerts.ts`、`gmail-direct.ts`（监听续期和每日同步） |
+551,docs/ai-maintenance/maintenance-guide.md,修改前先确认任务类型,表格行,241,D,,| 改配置 | `src/types.ts`、`config.ts`、`wrangler.example.jsonc`（本机实际配置为被忽略的 `wrangler.jsonc`）、`docs/gmail-oauth-setup.md`、`docs/telegram-setup.md`、`docs/discord-setup.md`、`docs/gmail-direct-setup.md` |
+552,docs/ai-maintenance/maintenance-guide.md,不变量清单,句子,42,E,引导句：下列不变量已转为 test:e2e,修改代码时必须保护这些行为：
+553,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,126,E,test:e2e 场景 2/8,- Gmail/fallback 备份链路不能被 Telegram、Discord、摘要供应商、正文缓存、消息映射写入失败阻断。
+554,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,164,E,test:e2e 场景 3/10,- `state.backup_done=true` 时，重试不能重复写 Gmail 或 fallback；但未完成的通知和告警仍可由 Cron 按当前 `NOTIFICATION_PROVIDER` 补偿。
+555,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,131,E,test:e2e 场景 5,- 全部备份 provider 失败时，要记录 `backup_error_chain`，尝试 critical alert，然后抛错触发 Cloudflare retry。
+556,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,137,E,test:e2e 场景 4,- Gmail 主备份失败但 fallback 成功时，不能抛错触发整封邮件重试；应记录 fallback 状态并发送/补偿告警。
+557,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,230,E,test:e2e 场景 7,- 识别为本项目兜底邮件转回的入站邮件，只能写 Gmail，不得再次发送兜底邮件，也不写处理状态、不请求 AI；Gmail 失败时抛错拒收。识别条件见 [架构](architecture.md#主流程)。
+558,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,214,E,test:e2e 场景 8,- 供应商发送的 `try/catch` 只包含发送调用；备份成功后的 KV 保存失败不能触发下一家供应商。成功结果保留在当前处理状态中，后续通知写入会再次保存该结果。
+559,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,197,E,test:e2e 场景 9,- 处理状态、邮件缓存和消息映射写入通过 `putKvValue` 处理 429：等待 1 秒后重试一次，其他错误直接交给调用方。摘要与通知结果合并写入处理状态。
+560,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,212,E,test:e2e 场景 1,- Gmail insert 走 `/upload/.../messages?uploadType=multipart`（multipart/related，JSON metadata + `message/rfc822` 原始字节），不把整封原件放进 JSON 的 `raw` 字段，以免体积明显变大。
+561,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,854,J,附件要求已由 test:e2e 场景 4 覆盖；大小上限属外部事实,- Cloudflare Email Sending fallback 必须附带 `original.eml`（原始 MIME）附件；解析被跳过或失败时占位正文不算备份，附件才是。CF binding 附件 `content` 传 `ArrayBuffer`。Cloudflare Email Sending 整封邮件上限为 25 MiB，包含正文和附件，按附件原始字节计算，已验证目标地址和其他收件人相同，见 [Email Service limits](https://developers.cloudflare.com/email-service/platform/limits/) 和 [实测
+562,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,445,E,test:e2e 场景 10/14,- `handleEmail` 和 Gmail 直收的首次状态写入都通过 `buildNotificationPendingPatch()` 按当前 `NOTIFICATION_PROVIDER` 初始化 `telegram_done: false` 或 `discord_done: false`、缓存 ID 和 `*_next_retry_at`（已完成时除外）。备份完成后先保存正文缓存，再进入 `waitUntil`；Cron 需要正文与缓存 ID 才能恢复摘要。正文准备失败时通知入口再尝试一次，不能使原件备份重试。
+563,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,290,E,test:e2e 场景 10,- Cron 仅为已完成备份的邮件按当前 `NOTIFICATION_PROVIDER` 补偿摘要通知；缓存没有摘要时重新生成，已有摘要时优先复用，并恢复缓存中的摘要结果。备份失败告警按各自状态补偿。摘要失败占位提示应准确反映备份状态。
+564,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,128,E,test:e2e 场景 2,- Telegram 或 Discord 失败不在当前 email handler 内循环重试；只记录所选渠道的状态和 `*_next_retry_at`。
+565,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,273,E,test:e2e 场景 13,- 首次通知和 Cron 补发共用 `notifyEmailSummary`。取得 Telegram 消息编号或 Discord 消息编号与私信频道编号后，映射或完成状态写入失败必须保存该编号，后续只修复映射与状态；邮件重投不得清空已有摘要缓存。
+566,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,152,E,test:e2e 场景 6（不补发旧告警）；单封异常隔离尚未覆盖,- Cron 遇到单封邮件的状态读取或补偿异常时继续处理其他邮件；`backup_done=true` 时不得补发旧的全部备份失败告警。
+567,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,131,E,test:e2e 场景 11,- 无 Message-ID 的处理编号必须包含实际 SMTP 收件地址与发件地址，不能仅凭原件哈希合并不同投递。
+568,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,302,E,test:e2e 场景 15（验签）；归属校验尚未覆盖,- Telegram callback 必须校验 `TG_WEBHOOK_SECRET`、私聊类型、本人 chat id 和点击者 id；Discord interactions 必须校验 `DISCORD_PUBLIC_KEY` 的 Ed25519 签名、私信上下文（无 `guild_id`）、本人 `DISCORD_USER_ID`、私信频道 ID 和 `msgmap:discord:<messageId>` 归属。
+569,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,458,E,test:e2e 场景 14（只读、单封失败不推进同步位置）；推送确认时限尚未覆盖,- Gmail 直收链路只能调用 Gmail 读取接口；推送入口校验 `GMAIL_DIRECT_PUSH_SECRET`，按推送体中的邮箱地址匹配到账号后只同步该账号，等同步结束或满 `PUSH_SYNC_WAIT_MS`（8 秒，须低于订阅 10 秒的确认期限）再返回 200，同步失败也返回 200；匹配不到时返回 404 交给 Pub/Sub 重投。单封邮件失败时不推进同步位置，`history.list` 返回 404 时才从当前位置重置。
+570,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,291,P,可写 e2e：直收只读、按账号操作,- Gmail 直收不得引入自我调度的定时器或按推送触发的写操作；监听续期只在 Cron 中进行，告警按各账号的 `watch_alert` 键每天最多一次；每日同步只在计划时间为 UTC 04:00（台北时间 12:00）的那一轮执行，与续期结果无关。
+571,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,329,E,e2e：Gmail 直收第 2 个账号,- 直收账号以编号列表循环处理，不按账号数量写分支。账号 1 的变量名、KV 键和处理编号保持不带编号，改动这些名称会让已部署的单账号配置和状态失效；账号相关的变量名统一通过 `gmailAccountVar()` 生成。Gmail 主备份 `messages.insert` 只写入账号 1。
+572,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,190,E,e2e：Gmail 直收第 2 个账号,- Gmail 直收处理状态写入 `gmail_account`，消息映射写入 `gmailAccount`；「删邮件+消息」必须在映射记录的账号中操作，缺少该字段时按账号 1 处理。
+573,docs/ai-maintenance/maintenance-guide.md,不变量清单,列表项,148,E,test:e2e 场景 12,- 原文经本人 Telegram 私聊或 Discord 私信按钮内联提供，读取正文或操作 Gmail 前须校验对应渠道的消息映射归属。
+574,docs/ai-maintenance/maintenance-guide.md,并发限制,句子,78,J,,KV 最终一致，以下操作不能提供严格的唯一性或互斥保证：
+575,docs/ai-maintenance/maintenance-guide.md,并发限制,列表项,172,J,已知限制,- `mergeProcessingState` 使用非原子的读改写；email handler、后台通知和 Cron 并发更新同一个 key 时可能丢失更新或产生重复处理、通知。
+576,docs/ai-maintenance/maintenance-guide.md,并发限制,列表项,225,J,已知限制,- `cron:lock` 使用 get 判空后 put，作用是降低重复执行概率；并发 Cron 仍可能同时通过检查。去重记录和 attempts 上限可以限制重复操作，但不构成严格的“恰好一次”保证。
+577,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,句子,75,J,,备份顺序、状态保存和通知补偿承担具体的可靠性要求。
+578,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,句子,111,J,隐私判断,修改前先阅读 [设计说明](design-decisions.md)，并对照当前代码、实际行为或脱敏日志。
+579,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,句子,95,J,,现有代码和设计说明无法解释特殊行为时，再查阅相关文件的 Git 历史。
+580,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,句子,15,J,,建议流程：
+581,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,列表项,60,J,,1. 用 `rg` 或语义搜索定位相关代码和调用链。
+582,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,列表项,60,J,隐私判断,2. 从实现、复现结果或脱敏日志中取得证据。
+583,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,列表项,95,J,,3. 现有代码和设计说明无法解释特殊行为时，查阅相关文件的 Git 历史。
+584,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,列表项,27,J,,4. 做最小范围修改。
+585,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,列表项,91,E,CI 与 pre-commit 执行,5. 跑 `pnpm typecheck` 和 `git diff --check`，部署后从实际使用中观察结果。
+586,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,句子,15,J,,重点核对：
+587,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,列表项,79,J,,- `backup-orchestrator.ts` 的 provider 顺序、throw 条件、alert 记录。
+588,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,列表项,119,P,可写 e2e：直收只读、按账号操作,- `startEmailNotification()` 通过 `ctx.waitUntil` 执行通知的隔离语义，域名邮件和 Gmail 直收共用。
+589,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,列表项,101,J,,- `telegram-compensation.ts` 的 retry cap、按接收渠道去重的 final alert、mapping repair。
+590,docs/ai-maintenance/maintenance-guide.md,修改可靠性逻辑前,列表项,138,J,,- `telegram-callback.ts` 与 `discord-interactions.ts` 的本人私聊/私信校验、消息映射归属、删除和 Gmail trash 行为。
+591,docs/ai-maintenance/maintenance-guide.md,新增环境变量,列表项,27,E,,1. 更新 `src/types.ts`。
+592,docs/ai-maintenance/maintenance-guide.md,新增环境变量,列表项,84,E,,2. 如果必填，用 `getRequiredEnv` 保持缺失配置时的明确失败行为。
+593,docs/ai-maintenance/maintenance-guide.md,新增环境变量,列表项,57,E,,3. 如果可选，定义默认值或显式降级行为。
+594,docs/ai-maintenance/maintenance-guide.md,新增环境变量,列表项,73,E,,4. 更新 [configuration-and-secrets.md](configuration-and-secrets.md)。
+595,docs/ai-maintenance/maintenance-guide.md,新增环境变量,列表项,36,E,,5. 不要在文档里写真实值。
+596,docs/ai-maintenance/maintenance-guide.md,新增外部 API 调用,列表项,54,J,,1. 必须 try/catch 或返回结构化失败 reason。
+597,docs/ai-maintenance/maintenance-guide.md,新增外部 API 调用,列表项,116,J,隐私判断,2. reason 应 sanitized，适合日志和通知渠道告警；摘要失败文案统一走 `summary-error-text.ts`。
+598,docs/ai-maintenance/maintenance-guide.md,新增外部 API 调用,列表项,75,J,隐私判断,3. 失败不能泄露 token、完整 response、邮件正文或 raw MIME。
+599,docs/ai-maintenance/maintenance-guide.md,新增外部 API 调用,列表项,73,J,,4. 如果调用在非核心链路，不得影响 Gmail/fallback 备份。
+600,docs/ai-maintenance/maintenance-guide.md,新增外部 API 调用,列表项,113,J,流程（与用户全局指令重复）,5. 新增或改变第三方 API 用法时，先确认项目实际版本，再查对应官方文档或 Context7。
+601,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,列表项,128,D,,1. 按钮通过 `callback_data` 传递 `view_raw`、`back_summary` 或 `trash_gmail`，回调根据消息 ID 查找 KV 映射。
+602,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,列表项,338,D,,"2. Telegram 消息正文统一走 `sendMessage` / `editMessageText` 且带 `parse_mode: ""HTML""`：发送层逐行转义 `< > &`，把验证码行的单反引号码值转换成 `<code>` 供 Telegram 一键复制，其余文本原样保留（含 `\n\n` 空行，保证段落间可读）；callback 提示使用 `answerCallbackQuery.text`。"
+603,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,句子,186,D,,发送和编辑统一通过 `renderHtmlMessage` 限长：在 HTML 转义前按 UTF-16 长度保守控制到 4096，按字素边界裁剪，预留截断说明和 `PRIVACY_ROUTE_NOTICE`。
+604,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,句子,51,D,,缓存保留完整摘要，补发时同样限长。
+605,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,句子,124,D,,原文 callback 同样交给发送层限长，不提前按字符串下标截断，以免拆开表情或丢失截断说明。
+606,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,句子,82,D,,所有 Telegram 请求默认 10 秒超时，严重备份失败告警为 2.5 秒；
+607,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,句子,60,D,,超时必须取消请求，覆盖响应头及正文读取。
+608,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,列表项,274,J,隐私判断,3. `返回摘要` callback 先提示 `正在重新生成摘要…`，再用缓存的可读正文即时请求当前配置的摘要供应商，只更新当前 Telegram 消息，不写回 KV；失败时显示包含脱敏原因的摘要失败提示，备份结果保持有效。
+609,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,句子,108,D,,首次摘要因解析失败或大邮件被跳过时，沿用缓存中的首次通知文字，不请求 AI。
+610,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,列表项,524,J,设计原因（生产证据）,4. 所有 callback 先调用 `answerCallbackQuery` 再执行操作：回调不带点击时间，应答结果是判断点击是否过期的唯一依据。应答失败时记录 `telegram_callback_answer_failed`，不执行操作并返回 200；不要让应答失败变成 500，否则 Telegram 会按退避重试，同一用户的回调共用投递队列，后续点击会被堵住。应答之后无法再显示 callback 通知，后续失败只能记日志或另发消息。涉及告警文案的改动须同步运维文档。
+611,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,列表项,212,D,,5. 「🗑 删邮件+消息」仅在 Gmail 主备份成功、消息映射含 `gmailMessageId` 时出现。先不带文字应答，不显示通知，再删除 Telegram 消息，消息消失即代表删除成功：
+612,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,列表项,560,D,,- 删除成功：立即删除该消息的 `msgmap`，重复送达的回调按已过期处理；Gmail 交给 `ctx.waitUntil()` 在响应后处理。Gmail 查询返回 404 或已有 `TRASH` 标签时视为完成，否则调用 trash，成功后删除正文缓存。失败时由 `sendGmailTrashFailedAlert()` 发送带「🗑 重试删除」按钮的提示，按钮同为 `trash_gmail`；提示消息写入复制原映射的 `msgmap`，正文缓存保留。后台任务只有响应后 30 秒，Gmail 请求没有单独的超时，被中止时不会发出提示。
+613,docs/ai-maintenance/maintenance-guide.md,修改 Telegram 消息或按钮,列表项,240,D,,- 删除失败，常见于 Bot API 的 48 小时删除限制：当场处理 Gmail，并另发一条消息告知结果：Gmail 失败时提示重试，成功时提示消息删除失败、请重试或手动删除。两种情况都保留 KV。
+614,docs/ai-maintenance/maintenance-guide.md,修改 Discord 消息或交互,列表项,147,D,,1. 按钮通过 `custom_id` 传递 `view_raw`、`back_summary` 或 `trash_gmail`，交互根据 `message.id` 查找 `msgmap:discord:<messageId>`。
+615,docs/ai-maintenance/maintenance-guide.md,修改 Discord 消息或交互,列表项,206,D,,"2. `/discord/interactions` 必须对原始请求体字节与 `X-Signature-Timestamp` 执行 Web Crypto `Ed25519` 验签，不可先反序列化再重新序列化；`PING`（`type=1`）返回 `{""type"":1}`。"
+616,docs/ai-maintenance/maintenance-guide.md,修改 Discord 消息或交互,列表项,599,D,,3. 摘要与告警使用 `content`（上限 2000 字符），保证桌面端与移动端推送横幅直接显示摘要和验证码；「原文」使用 `embeds[0].description`（上限 4096 字符），「返回摘要」重新切回 `content` 并清空 `embeds: []`。Discord 按转义后的字符数校验上限，`renderDiscordMarkdown` 先逐行转义 Markdown 控制字符、用 `<url>` 包裹裸链接防止自动展开预览并保留验证码行的单反引号码值，再按字素边界裁剪并清理末尾悬空的转义反斜杠；所有请求显式带 `allowed_mentions: { parse: [
+617,docs/ai-maintenance/maintenance-guide.md,修改 Discord 消息或交互,列表项,604,J,外部平台限制,4. Discord HTTP 交互须在 3 秒内返回响应：「原文」只读 KV，直接返回 `UPDATE_MESSAGE`（`type=7`）；「返回摘要」（需请求 AI）和「🗑 删邮件+消息」（需调用外部删除接口）立即返回 `DEFERRED_UPDATE_MESSAGE`（`type=6`），在 `ctx.waitUntil()` 后台分别通过 `PATCH /webhooks/{application_id}/{token}/messages/@original` 编辑原消息，或先删除 Discord 消息与 `msgmap:discord` 再将 Gmail 移入垃圾箱。后台任务在响应
+618,docs/ai-maintenance/maintenance-guide.md,修改 AI 摘要,列表项,140,J,判断,1. `summary-prompt.ts` 是用户可见的输出契约，改动时同步更新相关维护文档，并在实际邮件摘要中观察结果。
+619,docs/ai-maintenance/maintenance-guide.md,修改 AI 摘要,句子,72,D,,默认和自定义模板统一替换 `{{MAIL_TO}}`、`{{EMAIL_TEXT}}`；
+620,docs/ai-maintenance/maintenance-guide.md,修改 AI 摘要,句子,81,D,,自定义模板没有正文占位符时，自动追加收件人和邮件正文。
+621,docs/ai-maintenance/maintenance-guide.md,修改 AI 摘要,句子,150,D,,占位符替换使用函数，按字面值插入正文，不把 `$&` 等字符解释为替换指令，也不再次替换邮件内容中的占位符。
+622,docs/ai-maintenance/maintenance-guide.md,修改 AI 摘要,列表项,135,D,,2. 邮件要求点击链接验证邮箱或账户、且未提供实际码值时，使用非验证码模板概括需要执行的动作。
+623,docs/ai-maintenance/maintenance-guide.md,修改 AI 摘要,列表项,338,D,,3. 验证码模板A依次输出收件人、验证码和摘要。只有实际码值两侧允许使用单反引号 inline code，发送层会转换成 HTML `<code>`（配合 `parse_mode: HTML`），供 Telegram 渲染为可点击复制的等宽文字；“未识别”不要包成 inline code，也不要使用代码块或其他 markdown。
+624,docs/ai-maintenance/maintenance-guide.md,修改 AI 摘要,列表项,142,D,,4. 邮件出现退订/取消订阅/Unsubscribe 等同义提示时，摘要可在模板B最后一行追加退订提醒，但仍不输出 URL。
+625,docs/ai-maintenance/maintenance-guide.md,修改 AI 摘要,列表项,269,D,,5. 三种模式的请求参数、重试上限和部署检查规则见 [配置说明](configuration-and-secrets.md#三种摘要模式)。OpenRouter 的备用模型切换和 ZDR 降级各自会开始新一轮请求；修改时须核对整个摘要调用的请求次数。
+626,docs/ai-maintenance/maintenance-guide.md,修改 AI 摘要,列表项,209,D,,6. 三个客户端的单次 12 秒超时覆盖响应头和响应正文读取；超时取消应返回对应的 `*_timeout`。ZDR 放宽限制后的提示在首次通知、补发与返回摘要中保持一致。
+627,docs/ai-maintenance/maintenance-guide.md,修改 AI 摘要,列表项,286,D,,7. 解析失败或超过解析阈值时不请求 AI，分别记录 `summary_parse_failed`、`summary_skipped_large_email`。占位通知须说明原件已备份及完整内容在邮箱查看。可读正文为空时仍请求摘要，输入只含发件人、收件人、主题和时间。
+628,docs/ai-maintenance/maintenance-guide.md,提交前检查,句子,92,E,,公开文件检查脚本支持工作区、`--staged` 暂存区和 `--ref <提交>` 快照。
+629,docs/ai-maintenance/maintenance-guide.md,提交前检查,句子,50,E,,提交前 hook 必须检查暂存区 Git 对象；
+630,docs/ai-maintenance/maintenance-guide.md,提交前检查,句子,39,E,,发布前检查实际导出的提交。
+631,docs/ai-maintenance/maintenance-guide.md,提交前检查,句子,63,E,,不得用工作区读取结果代替暂存区或提交内容。
+632,docs/ai-maintenance/maintenance-guide.md,提交前检查,句子,21,E,,代码改动推荐：
+633,docs/ai-maintenance/maintenance-guide.md,提交前检查,代码块,31,E,CI 与 pre-commit 执行,pnpm typecheck ⏎ git diff --check
+634,docs/ai-maintenance/maintenance-guide.md,提交前检查,句子,21,E,,只改文档至少：
+635,docs/ai-maintenance/maintenance-guide.md,提交前检查,代码块,16,E,CI 与 pre-commit 执行,git diff --check
+636,docs/ai-maintenance/operations.md,常用命令,代码块,58,E,CI 与 pre-commit 执行,pnpm typecheck ⏎ pnpm dev ⏎ pnpm verify:config ⏎ pnpm run deploy
+637,docs/ai-maintenance/operations.md,常用命令,句子,25,E,packageManager 字段 + --frozen-lockfile,本项目使用 `pnpm`。
+638,docs/ai-maintenance/operations.md,常用命令,句子,90,E,packageManager 字段 + --frozen-lockfile,安装或更新依赖前先确认 `pnpm-lock.yaml`，不要混用 npm/yarn/bun lockfile。
+639,docs/ai-maintenance/operations.md,常用命令,句子,99,E,packageManager 字段 + --frozen-lockfile,依赖版本由 lockfile 固定，`pnpm-workspace.yaml` 仅允许 esbuild、workerd 安装脚本。
+640,docs/ai-maintenance/operations.md,常用命令,句子,51,H,,新增依赖时检查来源和所需构建脚本。
+641,docs/ai-maintenance/operations.md,常用命令,句子,48,H,,`pnpm verify:config` 只检查、不写文件。
+642,docs/ai-maintenance/operations.md,常用命令,句子,354,H,,`pnpm run deploy` 先做同样的通知渠道与摘要配置检查：校验 `NOTIFICATION_PROVIDER`（`telegram` 或 `discord`），OpenRouter 模式查询公开模型列表确认模型存在，配置了固定供应商时再确认这些供应商提供对应模型，通用模式检查模型、地址和额外 JSON 参数，Gemini 检查模型和地址。
+643,docs/ai-maintenance/operations.md,常用命令,句子,59,H,,随后类型检查并部署，不修改 `wrangler.jsonc`。
+644,docs/ai-maintenance/operations.md,自动部署,句子,27,H,,自动部署默认关闭。
+645,docs/ai-maintenance/operations.md,自动部署,句子,45,H,,需要本机提交后自动部署时执行：
+646,docs/ai-maintenance/operations.md,自动部署,代码块,17,H,,pnpm hooks:enable
+647,docs/ai-maintenance/operations.md,自动部署,句子,53,H,,该命令只修改当前仓库的本地 Git 设置。
+648,docs/ai-maintenance/operations.md,自动部署,句子,141,E,pre-commit 与 CI 已执行,启用后 pre-commit 使用 `pnpm check:public --staged` 检查实际暂存内容，并对工作区执行类型检查，post-commit 部署；
+649,docs/ai-maintenance/operations.md,自动部署,句子,30,H,,私人配置不加入提交。
+650,docs/ai-maintenance/operations.md,自动部署,句子,50,H,,已有其他 Git hooks 时，需要合并设置。
+651,docs/ai-maintenance/operations.md,自动部署,句子,45,H,,`pnpm hooks:disable` 关闭提交后部署。
+652,docs/ai-maintenance/operations.md,自动部署,句子,87,H,,临时跳过用 `SKIP_DEPLOY=1 git commit ...`，`--no-verify` 不跳过 post-commit。
+653,docs/ai-maintenance/operations.md,自动部署,句子,75,H,,提交成功而部署失败时，修复后手动执行 `pnpm run deploy`。
+654,docs/ai-maintenance/operations.md,自动部署,句子,108,E,pre-commit 与 CI 已执行,发布前使用 `pnpm check:public --ref <提交>` 检查准备发布的快照，CI 也检查提交快照。
+655,docs/ai-maintenance/operations.md,自动部署,句子,62,E,pre-commit 与 CI 已执行,工作区预检查使用不带参数的 `pnpm check:public`。
+656,docs/ai-maintenance/operations.md,更新部署与回滚,列表项,131,H,,1. 更新前记录当前 Worker 版本 ID，备份本机 `wrangler.jsonc`；本地运行所需的 `.dev.vars` 另行安全保存。
+657,docs/ai-maintenance/operations.md,更新部署与回滚,列表项,181,E,packageManager 字段 + --frozen-lockfile,2. 更新代码并执行 `pnpm install --frozen-lockfile`。继续使用原部署时，保留 Cloudflare 账号、Worker 名称、KV ID、Secrets、发件绑定和 webhook 地址。
+658,docs/ai-maintenance/operations.md,更新部署与回滚,列表项,127,E,CI 与 pre-commit 执行,3. 执行 `pnpm typecheck` 和 `pnpm build`，确认通过后执行 `pnpm run deploy`；部署命令会先检查摘要配置。
+659,docs/ai-maintenance/operations.md,更新部署与回滚,列表项,329,H,,4. 访问 `/health` 确认 HTTP 入口有响应，再通过实际收信确认 Gmail 原件与附件、所选渠道的摘要和按钮行为；启用 Gmail 直收时，另发一封直收测试邮件确认推送和通知。`/health` 不能验证 KV、发信绑定或外部账号，真实兜底效果也不能由本地模拟代替。
+660,docs/ai-maintenance/operations.md,更新部署与回滚,句子,88,H,,无 Message-ID 的邮件使用 `v2raw:` 处理编号，包含实际 SMTP 收发地址。
+661,docs/ai-maintenance/operations.md,更新部署与回滚,句子,58,H,,此前版本的 `v1raw:` 状态不能用于新的编号；
+662,docs/ai-maintenance/operations.md,更新部署与回滚,句子,72,H,,升级期间仍在重试的无 Message-ID 邮件可能再备份一次。
+663,docs/ai-maintenance/operations.md,更新部署与回滚,句子,64,H,,已有 Message-ID 的邮件继续使用原来的 `v1:` 编号。
+664,docs/ai-maintenance/operations.md,更新部署与回滚,句子,265,H,,切换 `NOTIFICATION_PROVIDER` 后，首次通知和 Cron 只处理新渠道的 `*_done` 状态：切换前旧渠道还没发出的通知不再补发，也不会发出最终失败告警，需要时在 `processing:*` 状态中按旧渠道的 `*_done=false` 排查；
+665,docs/ai-maintenance/operations.md,更新部署与回滚,句子,63,H,,切换后被重投的旧邮件会在新渠道再通知一次。
+666,docs/ai-maintenance/operations.md,更新部署与回滚,句子,131,H,,旧渠道已发出的消息按钮不再执行操作：Telegram 按钮提示已切换为 Discord，Discord 交互入口返回 404。
+667,docs/ai-maintenance/operations.md,更新部署与回滚,句子,24,H,,需要回退时执行：
+668,docs/ai-maintenance/operations.md,更新部署与回滚,代码块,44,H,,pnpm exec wrangler rollback <目标版本ID>
+669,docs/ai-maintenance/operations.md,更新部署与回滚,句子,42,H,,同时按目标版本恢复本机配置。
+670,docs/ai-maintenance/operations.md,更新部署与回滚,句子,38,H,,Worker 回滚不会回滚 KV 数据；
+671,docs/ai-maintenance/operations.md,更新部署与回滚,句子,48,H,,缓存和消息映射仍按各自期限保存。
+672,docs/ai-maintenance/operations.md,更新部署与回滚,句子,104,H,,为同一个 Worker 保留一个明确的部署来源，避免不同目录的自动部署相互覆盖。
+673,docs/ai-maintenance/operations.md,本地开发,句子,16,E,,启动 Worker：
+674,docs/ai-maintenance/operations.md,本地开发,代码块,8,E,,pnpm dev
+675,docs/ai-maintenance/operations.md,本地开发,句子,15,E,,健康检查：
+676,docs/ai-maintenance/operations.md,本地开发,代码块,33,E,,curl http://localhost:8787/health
+677,docs/ai-maintenance/operations.md,本地开发,句子,24,E,,修改代码后执行：
+678,docs/ai-maintenance/operations.md,本地开发,代码块,31,E,CI 与 pre-commit 执行,pnpm typecheck ⏎ git diff --check
+679,docs/ai-maintenance/operations.md,本地开发,句子,24,E,,文档改动至少跑：
+680,docs/ai-maintenance/operations.md,本地开发,代码块,16,E,CI 与 pre-commit 执行,git diff --check
+681,docs/ai-maintenance/operations.md,实际运行观察规则,句子,54,J,,通过实际邮件和脱敏状态观察运行结果：
+682,docs/ai-maintenance/operations.md,实际运行观察规则,列表项,120,J,隐私规则,- 不记录 raw MIME、正文、HTML、附件内容、完整 provider response、截图里的 secret 或完整 KV 值。
+683,docs/ai-maintenance/operations.md,实际运行观察规则,列表项,128,J,隐私规则,- 只记录时间、事件名、provider 类别、安全 response id、状态字段名、布尔值、计数和脱敏原因码。
+684,docs/ai-maintenance/operations.md,实际运行观察规则,列表项,86,J,安全规则,- 生产中的破坏性故障注入需要用户明确授权，并准备回滚方式。
+685,docs/ai-maintenance/operations.md,告警语义,表格行,28,H,,| 信号 | 含义 | 响应 |
+686,docs/ai-maintenance/operations.md,告警语义,表格行,203,H,,| `Gmail 备份异常（已兜底）` | Gmail 主备份失败，但 Cloudflare Email Sending 已接受带原件附件的发送请求 | 检查 Gmail auth/API，同时确认兜底邮件实际投递结果 |
+687,docs/ai-maintenance/operations.md,告警语义,表格行,331,H,,| `backup_state_save_failed` 日志 | 供应商已确认成功时，KV 保存失败不会触发另一家备份；通知阶段会再次保存成功结果。全部供应商失败时也可能出现此日志 | 对照同一处理 ID 的 `*_backup_done` / `*_backup_failed` 日志判断实际备份结果，检查 KV 是否持续异常 |
+688,docs/ai-maintenance/operations.md,告警语义,表格行,414,H,,| `兜底邮件被转回本 Worker` | 本项目发出的兜底邮件又进入本 Worker，兜底备份没有存到独立邮箱；本次只写 Gmail，不再发送兜底邮件。告警写明 Gmail 是否写入，写入失败时已拒收这封副本 | 将 `BACKUP_EMAIL_TO` 改为不会转回本域名的外部邮箱，并验证为 Email Routing 目标地址；Gmail 写入失败时同时检查 Gmail 授权和 API |
+689,docs/ai-maintenance/operations.md,告警语义,表格行,171,H,,| `邮件备份彻底失败，Cloudflare 将重试投递` | Gmail 和 Cloudflare Email Sending 全失败 | 最高优先级，检查两条备份链和 Email Routing retry |
+690,docs/ai-maintenance/operations.md,告警语义,表格行,132,H,,| `Gmail 授权失效` | refresh token 或 Gmail API 授权异常 | 重新授权并更新 Cloudflare Secret，不记录 secret 值 |
+691,docs/ai-maintenance/operations.md,告警语义,表格行,218,H,,| `summary_placeholder` | AI 摘要失败，但通知渠道发送了占位通知 | 先确认原件备份，再看通知文案中的 sanitized reason/detail、`processing:<id>.summary_error` 和 `summary_error_detail` |
+692,docs/ai-maintenance/operations.md,告警语义,表格行,193,H,,| `summary_skipped_large_email` / `summary_parse_failed` | 大邮件跳过解析或解析失败，未调用 AI；“返回摘要”也沿用这条说明 | 到备份邮箱查看原件与附件 |
+693,docs/ai-maintenance/operations.md,告警语义,表格行,243,H,,| `telegram_timeout` / `discord_timeout` | Telegram 或 Discord 请求及响应正文读取超时，已取消本次请求 | 查看对应渠道通知状态，等待 Cron 补偿；服务端已经接受但未返回结果时仍可能重复发送 |
+694,docs/ai-maintenance/operations.md,告警语义,表格行,241,H,,| `discord_cannot_dm_user` | Discord 返回 HTTP 403（错误码 `50007`），Bot 无法向 `DISCORD_USER_ID` 发起私信 | 确认 Bot 已加入与本人共处的个人服务器、服务器隐私设置允许成员私信且未屏蔽该 Bot |
+695,docs/ai-maintenance/operations.md,告警语义,表格行,205,H,,| `discord_config_invalid` / `discord_http_401` | Discord Bot 配置缺失、用户 ID 格式非法或 Bot token 无效 | 检查 `DISCORD_BOT_TOKEN` 和 `DISCORD_USER_ID`；不要在日志里回显 token |
+696,docs/ai-maintenance/operations.md,告警语义,表格行,174,H,,| `telegram_compensation_state_failed` | 单封邮件的状态读取或补偿异常，本轮继续处理其他邮件 | 对照处理 ID 排查 KV 状态和后续补偿结果 |
+697,docs/ai-maintenance/operations.md,告警语义,表格行,247,H,,| `openai_config_invalid` / `openrouter_config_invalid` / `gemini_config_invalid` | 当前摘要模式的配置缺失或无效，未发起摘要请求 | 检查对应的模型、密钥和基础地址；通用模式还需检查 `OPENAI_EXTRA_BODY` |
+698,docs/ai-maintenance/operations.md,告警语义,表格行,650,H,,| `AI 摘要已切换备用模型` | OpenRouter 主模型出现可切换错误后，备用模型生成摘要成功，通知流程发送模型切换告警；告警中的“原因”是主模型的失败原因 | 按原因排查：`openrouter_output_truncated` 先在 OpenRouter 日志中查看该次调用的思考 token 是否占满输出上限；HTTP 状态或路由类原因检查主模型和 ZDR/非 ZDR 路由状态；配置了 `OPENROUTER_PROVIDERS` 时，`openrouter_zdr_route_unavailable` 在未开启 ZDR 时也会出现，表示列出的供应商都不提供主模型，运行 `pn
+699,docs/ai-maintenance/operations.md,告警语义,表格行,274,H,,| `openrouter_http_403` | OpenRouter 拒绝摘要请求；如果 `summary_privacy_downgraded=true`，表示 ZDR 降级后仍失败 | 检查 API key 权限、模型访问权限、余额/额度、OpenRouter provider 路由；短暂抖动可通过 `返回摘要` 重新生成 |
+700,docs/ai-maintenance/operations.md,告警语义,表格行,339,H,,| `openrouter_http_429` / `openrouter_http_5xx` | OpenRouter 按当前模型和 ZDR 配置执行重试后仍失败，请求次数见 [配置说明](configuration-and-secrets.md#openrouter-专用模式) | 看 OpenRouter 状态、模型供应商状态和是否持续限流；短暂抖动通常会在摘要重试或 `返回摘要` 时恢复 |
+701,docs/ai-maintenance/operations.md,告警语义,表格行,152,H,,| `gemini_http_401` / `gemini_http_403` | Gemini 拒绝摘要请求 | 检查 `GEMINI_API_KEY`、模型名和 API 权限；不要在日志里回显 key |
+702,docs/ai-maintenance/operations.md,告警语义,表格行,205,H,,| `gemini_http_429` / `gemini_http_5xx` | Gemini 在代码级最多 3 次尝试后仍失败 | 看 Gemini API 状态和是否持续限流；短暂抖动通常会在摘要重试或 `返回摘要` 时恢复 |
+703,docs/ai-maintenance/operations.md,告警语义,表格行,258,H,,| `openai_timeout` / `openrouter_timeout` / `gemini_timeout` | 单次请求超过 12 秒，包括响应正文迟迟未完成 | 检查供应商及代理响应时间；客户端按现有重试规则处理，失败提示可通过「返回摘要」重新生成 |
+704,docs/ai-maintenance/operations.md,告警语义,表格行,294,H,,| `openai_blocked` / `openrouter_blocked` / `gemini_blocked` | 供应商拒绝生成摘要；当前摘要调用立即结束，原件备份不受影响 | 通知消息显示拒绝生成提示，可通过「原文」查看邮件正文；OpenRouter 不因此切换备用模型或放宽 ZDR 限制 |
+705,docs/ai-maintenance/operations.md,告警语义,表格行,578,H,,| `Gmail 直收监听续期失败（账号 N）` | Cron 为账号 N 调用 Gmail `users.watch` 前后失败，按账号每天最多告警一次；该账号现有监听到期前仍会推送，到期后只能由每天台北时间 12:00 的同步读取直收邮件，其他账号不受影响 | 按告警原因检查告警中列出的该账号 refresh token 授权、标签变量是否设置并与 Gmail 标签名称一致（`gmail_direct_label_not_found`、缺少变量时的配置错误）、Pub/Sub 主题是否存在并授权 `gmail-api-push@system.gserviceaccount.com` 发布 |
+706,docs/ai-maintenance/operations.md,告警语义,表格行,278,H,,| `Gmail 直收同步位置已过期（账号 N）` | 账号 N 的 `history.list` 返回 404，同步位置已从当前位置重置 | 在该 Gmail 中查看此前未通知的直收邮件；同步位置每天随 Cron 更新，出现时检查每日同步是否连续多日失败 |
+707,docs/ai-maintenance/operations.md,告警语义,表格行,334,H,,| `gmail_direct_sync_failed` / `gmail_direct_message_failed` 日志 | 直收同步或单封邮件处理失败，同步位置未前进；日志中的 `account` 为账号编号 | 下一次推送或下一个台北时间 12:00 的 Cron 同步会重新拉取；持续出现时检查该账号的 Gmail 授权、KV 和日志中的原因码 |
+708,docs/ai-maintenance/operations.md,告警语义,表格行,333,H,,| `Gmail 邮件移入垃圾箱失败` | 「删邮件+消息」已删除当前渠道通知消息，但后台将 Gmail 邮件移入垃圾箱失败；同时记录 `gmail_trash_failed` 日志 | 点提示中的「🗑 重试删除」，或到 Gmail 手动删除；持续出现时按原因检查对应账号的 Gmail 授权和 API 状态 |
+709,docs/ai-maintenance/operations.md,告警语义,表格行,285,H,,| `gmail_trash_alert_failed` / `gmail_trash_alert_mapping_failed` 日志 | 上述提示发送失败，或提示已发出但映射写入失败，点重试会显示操作不可用或已过期 | 按 `gmail_trash_failed` 日志中的账号编号和 Gmail 消息 ID 到 Gmail 手动删除 |
+710,docs/ai-maintenance/operations.md,告警语义,表格行,352,H,,| `telegram_callback_answer_failed` 日志 | 回调应答失败，这次点击没有执行，消息和映射保留。`telegram_http_400` 通常表示点击已过期，例如 Telegram 断连恢复后才送达的积压点击 | 重新点按钮；持续出现时检查 `getWebhookInfo` 的 `last_synchronization_error_date`、Telegram 状态和 Bot token |
+711,docs/ai-maintenance/operations.md,告警语义,表格行,231,H,,| `telegram_delete_notice_failed` / `discord_delete_notice_failed` 日志 | 消息删不掉时，告知 Gmail 处理结果的提示发送失败 | 对照同一时间的 `gmail_trash_failed` 日志，或到 Gmail 确认邮件状态 |
+712,docs/ai-maintenance/operations.md,告警语义,表格行,222,H,,| `discord_interaction_edit_failed` 日志 | Discord「返回摘要」后台编辑交互原始消息失败 | 重新点击「返回摘要」，并检查 Discord 状态或摘要供应商耗时是否超过交互有效窗口 |
+713,docs/ai-maintenance/operations.md,告警语义,表格行,365,H,,| `gmail_direct_push_unmatched` 日志 | 推送体无法解析，或其中的邮箱地址与所有账号监听记录的地址都不一致，推送入口返回 404 | 刚部署或刚添加账号时，等待下一轮 Cron 建立监听后由 Pub/Sub 重投；持续出现时检查该邮箱是否已停用直收、对应 refresh token 是否仍在、续期是否失败 |
+714,docs/ai-maintenance/operations.md,Cron 和补偿,句子,32,H,,Cron 默认每 5 分钟触发。
+715,docs/ai-maintenance/operations.md,Cron 和补偿,句子,34,H,,`runScheduledMaintenance()` 会：
+716,docs/ai-maintenance/operations.md,Cron 和补偿,列表项,78,H,,- 用 `cron:lock` 降低重复执行概率；KV 标记不提供严格互斥。
+717,docs/ai-maintenance/operations.md,Cron 和补偿,列表项,90,H,,- 每个获得锁的 tick 都按当前 `NOTIFICATION_PROVIDER` 跑摘要与告警补偿。
+718,docs/ai-maintenance/operations.md,Cron 和补偿,列表项,303,H,,- 启用 Gmail 直收时按账号编号逐个检查监听状态；剩余有效期不足 6 天、尚未建立、缺少邮箱地址或主题、标签配置变化时调用 `users.watch` 续期，正常情况每个账号每天一次。续期失败时每 5 分钟重试，告警按账号每天最多一次。
+719,docs/ai-maintenance/operations.md,Cron 和补偿,列表项,259,H,,- 启用 Gmail 直收时，计划时间为 UTC 04:00（台北时间 12:00）的那一轮逐个账号同步一次直收邮件，更新同步位置并重试此前失败的邮件，与续期结果无关；这一轮因锁被占用而跳过时当天不再补跑。
+720,docs/ai-maintenance/operations.md,Cron 和补偿,列表项,68,H,,- 每轮结束释放锁；补偿异常时记录日志并释放锁。
+721,docs/ai-maintenance/operations.md,Cron 和补偿,句子,98,H,,`NOTIFICATION_RETRY_LIMIT` 设置 Cron 判断是否继续补偿的尝试次数上限，默认 3。
+722,docs/ai-maintenance/operations.md,Cron 和补偿,句子,36,H,,各类任务的计数范围不同：
+723,docs/ai-maintenance/operations.md,Cron 和补偿,表格行,58,H,,| 任务 | 计数范围 | 达到上限且仍未完成时 |
+724,docs/ai-maintenance/operations.md,Cron 和补偿,表格行,283,H,,| 邮件摘要通知 | 入站通知与后续 Cron 处理按当前渠道计入 `telegram_attempts` 或 `discord_attempts`，每次处理记录一次，包括成功或映射修复；默认首次失败记为 1，后续最多再补偿 2 次 | 后续 Cron 尝试发送最终失败告警 |
+725,docs/ai-maintenance/operations.md,Cron 和补偿,表格行,140,H,,| Gmail 兜底、全部备份失败告警 | 入站告警和 Cron 补偿共用各自的 `*_alert_attempts` | 尝试发送最终失败告警 |
+726,docs/ai-maintenance/operations.md,Cron 和补偿,表格行,104,H,,| Gmail 授权失效告警 | `gmail:auth_alert.attempts` 记录 Cron 尝试次数 | 停止 Cron 补偿 |
+727,docs/ai-maintenance/operations.md,Cron 和补偿,句子,126,H,,邮件摘要通知只处理 `backup_done=true` 且当前渠道 `telegram_done=false`（或 `discord_done=false`）的状态。
+728,docs/ai-maintenance/operations.md,Cron 和补偿,句子,48,H,,占位通知成功送达后也会标记完成；
+729,docs/ai-maintenance/operations.md,Cron 和补偿,句子,48,H,,用户可通过“返回摘要”再次生成。
+730,docs/ai-maintenance/operations.md,Cron 和补偿,句子,45,H,,备份告警按各自的完成状态补偿。
+731,docs/ai-maintenance/operations.md,Cron 和补偿,句子,161,H,,消息已发送但映射或完成状态写入失败时，保留消息编号（Discord 同时保留私信频道编号）供后续修复，修复不重发消息。
+732,docs/ai-maintenance/operations.md,Cron 和补偿,句子,51,H,,单封邮件异常不阻断其他邮件的扫描。
+733,docs/ai-maintenance/operations.md,Cron 和补偿,句子,57,H,,全部备份失败告警还要求备份当前未完成；
+734,docs/ai-maintenance/operations.md,Cron 和补偿,句子,87,H,,后续重试备份成功时停止补发该告警，包括对应的最终失败告警。
+735,docs/ai-maintenance/operations.md,Cron 和补偿,句子,72,H,,最终失败告警发送成功后写入有效期 7 天的去重记录；
+736,docs/ai-maintenance/operations.md,Cron 和补偿,句子,60,H,,发送或记录失败时，后续 Cron 可能再次尝试。
+737,docs/ai-maintenance/operations.md,Cron 和补偿,句子,104,H,,入站处理中的备份告警尝试上限固定为 3，`NOTIFICATION_RETRY_LIMIT` 控制 Cron 阶段。
+738,docs/ai-maintenance/operations.md,生产问题排查顺序,列表项,61,H,,1. 先确认原件是否到达 Gmail 或 fallback provider。
+739,docs/ai-maintenance/operations.md,生产问题排查顺序,列表项,91,H,,2. 再看 `processing:<id>` 的 `backup_done`、`backup_provider`、`backup_error_chain`。
+740,docs/ai-maintenance/operations.md,生产问题排查顺序,列表项,192,H,,3. 按当前 `NOTIFICATION_PROVIDER` 看 `telegram_done` 或 `discord_done` 是否为 `true`；如果为 `false`，检查对应的 `*_stage`、`*_attempts`、`*_next_retry_at` 和 `*_error`。
+741,docs/ai-maintenance/operations.md,生产问题排查顺序,列表项,129,H,,4. 看是否有 `fallback_alert_done=false`、`critical_backup_alert_done=false` 或 `gmail:auth_alert.done=false` 等待 Cron。
+742,docs/ai-maintenance/operations.md,生产问题排查顺序,列表项,113,H,,5. 如果 Worker 没有收到邮件，在 Cloudflare 控制台检查 Email Routing 活动记录与路由规则。
+743,docs/ai-maintenance/operations.md,生产问题排查顺序,列表项,429,H,,6. Gmail 直收邮件没有通知时，先确认邮件带有过滤器标签，再看该账号监听记录的到期时间和邮箱地址（账号 1 为 `gmail-direct:watch`，其他为 `gmail-direct:<编号>:watch`）、带 `account` 字段的 `gmail_direct_*` 日志和 Pub/Sub 订阅的推送状态；该邮件的状态位于 `processing:gmail:<Gmail 消息 ID>`（账号 1）或 `processing:gmail:<编号>:<Gmail 消息 ID>`。
+744,docs/ai-maintenance/operations.md,相关文档,句子,120,J,,验证方法和可靠性边界见 [设计说明](design-decisions.md)，数据去向见 [隐私说明](../privacy.md)。
+745,docs/ai-maintenance/operations.md,相关文档,句子,90,J,,实际 Worker/KV/代理配置保存在被忽略的本机文件，Secrets 在 Cloudflare。
+746,docs/ai-maintenance/operations.md,相关文档,句子,115,J,,应用日志只记录安全错误类型、原因码和状态，不输出完整错误消息或邮件地址/主题。
+747,docs/ai-maintenance/project-overview.md,项目目标,句子,165,D,,Synopsis 为个人域名邮件提供 Gmail 原件备份，并通过 Telegram 私聊或 Discord 私信（由 `NOTIFICATION_PROVIDER` 二选一）推送中文摘要。
+748,docs/ai-maintenance/project-overview.md,项目目标,句子,80,D,,邮件先尝试写入 Gmail，失败后尝试 Cloudflare Email Sending 兜底；
+749,docs/ai-maintenance/project-overview.md,项目目标,句子,64,D,,AI 摘要或 IM 通知失败不得影响已经完成的备份。
+750,docs/ai-maintenance/project-overview.md,项目目标,句子,165,D,,直接发到 Gmail 的邮件可选择通过 Gmail 过滤器标签和 Pub/Sub 推送接入，原件已在 Gmail 中，只生成摘要并推送到所选通知渠道。
+751,docs/ai-maintenance/project-overview.md,项目目标,句子,111,D,,项目支持两种通知渠道、三种摘要模式、本人 Bot 私聊/私信和可选的本机自动部署。
+752,docs/ai-maintenance/project-overview.md,项目目标,句子,109,D,,仓库提供示例配置，账号信息由部署者自行填写，生产密钥保存在 Cloudflare Secrets。
+753,docs/ai-maintenance/project-overview.md,技术栈,表格行,19,D,,| 组件 | 用途 |
+754,docs/ai-maintenance/project-overview.md,技术栈,表格行,79,D,,| TypeScript、Cloudflare Workers | 邮件处理与 HTTP、定时任务入口 |
+755,docs/ai-maintenance/project-overview.md,技术栈,表格行,65,D,,| Cloudflare Email Routing | 接收域名邮件并交给 Worker |
+756,docs/ai-maintenance/project-overview.md,技术栈,表格行,83,D,,| Cloudflare KV | 处理状态、可读正文、消息映射与告警去重记录 |
+757,docs/ai-maintenance/project-overview.md,技术栈,表格行,184,D,,| Gmail API | `users.messages.insert` 保存原始 MIME，`trash` 将备份副本或直收邮件移入垃圾箱；直收通知使用 `users.watch`、`history.list` 和 `messages.get` |
+758,docs/ai-maintenance/project-overview.md,技术栈,表格行,83,D,,| Google Cloud Pub/Sub | 可选，把 Gmail 直收邮件的变化推送到 Worker |
+759,docs/ai-maintenance/project-overview.md,技术栈,表格行,71,D,,| Cloudflare Email Sending | 发送带 `original.eml` 的兜底邮件 |
+760,docs/ai-maintenance/project-overview.md,技术栈,表格行,118,D,,| Telegram Bot API | `NOTIFICATION_PROVIDER=telegram`（默认）时的摘要、正文查看、邮件操作和告警 |
+761,docs/ai-maintenance/project-overview.md,技术栈,表格行,164,D,,| Discord Bot API 与 HTTP Interactions | `NOTIFICATION_PROVIDER=discord` 时的私信摘要、正文查看、邮件操作和告警（Web Crypto Ed25519 验签） |
+762,docs/ai-maintenance/project-overview.md,技术栈,表格行,101,D,,| OpenAI 兼容接口、OpenRouter、Gemini | 按 `SUMMARY_PROVIDER` 选择一种服务生成摘要 |
+763,docs/ai-maintenance/project-overview.md,技术栈,表格行,22,D,,| Hono | HTTP 路由 |
+764,docs/ai-maintenance/project-overview.md,技术栈,表格行,77,D,,| postal-mime、html-to-text | 解析 MIME，将 HTML 转换成可读正文 |
+765,docs/ai-maintenance/project-overview.md,技术栈,句子,131,D,,入口与调用关系见 [架构文档](architecture.md)，设计原因和可靠性边界见 [设计说明](design-decisions.md)。
+766,docs/ai-maintenance/project-overview.md,使用范围,句子,193,D,,当前面向个人使用：Gmail 主备份写入一个授权账号，Gmail 直收通知可监听多个授权账号，通知渠道在本人 Telegram 私聊与本人 Discord 私信中二选一。
+767,docs/ai-maintenance/project-overview.md,使用范围,句子,86,D,,原文在 Bot 中以内联消息显示，完整排版与附件保存在备份邮箱。
+768,docs/ai-maintenance/project-overview.md,使用范围,句子,48,D,,正文缓存和消息映射默认保存 7 天。
+769,docs/ai-maintenance/project-overview.md,使用范围,句子,93,D,,通知在后台即时尝试，Cron 扫描 KV 状态对当前所选通知渠道进行补偿。
+770,docs/ai-maintenance/project-overview.md,使用范围,句子,102,D,,恢复能力受已保存状态和缓存限制，KV 不提供严格互斥或“恰好一次”保证。
+771,docs/ai-maintenance/project-overview.md,使用范围,句子,57,D,,详细限制见 [隐私与使用限制](../privacy.md)。
+772,docs/ai-maintenance/README.md,维护文档,句子,75,J,,本目录集中说明项目架构、配置、运维方式和实现约束。
+773,docs/ai-maintenance/README.md,维护文档,句子,105,J,,首次部署从根目录 [README](../../README.md) 开始，修改实现时按任务选择下列文档。
+774,docs/ai-maintenance/README.md,维护文档,表格行,25,J,,| 文档 | 适合场景 |
+775,docs/ai-maintenance/README.md,维护文档,表格行,81,J,,| [项目全貌](project-overview.md) | 了解目标、技术栈和使用范围 |
+776,docs/ai-maintenance/README.md,维护文档,表格行,96,J,,| [架构与代码地图](architecture.md) | 查入口、调用关系、数据流和 KV 状态 |
+777,docs/ai-maintenance/README.md,维护文档,表格行,101,J,,| [配置与 Secrets](configuration-and-secrets.md) | 调整模型、绑定、账号和部署配置 |
+778,docs/ai-maintenance/README.md,维护文档,表格行,75,J,,| [运维](operations.md) | 本地运行、更新、回滚及告警排查 |
+779,docs/ai-maintenance/README.md,维护文档,表格行,88,J,,| [维护指南](maintenance-guide.md) | 修改备份、重试、补偿或访问控制 |
+780,docs/ai-maintenance/README.md,维护文档,表格行,117,J,,| [设计依据与可靠性边界](design-decisions.md) | 理解关键实现的原因、验证方法和已知限制 |
+781,docs/ai-maintenance/README.md,查阅实现依据,句子,63,J,,修改可靠性逻辑前，阅读设计说明和对应代码。
+782,docs/ai-maintenance/README.md,查阅实现依据,句子,133,J,,现有文档无法解释特殊行为时，再使用 `git log --oneline --all -- <path>` 和 `git show <commit>` 查阅相关历史。
+783,docs/ai-maintenance/README.md,配置与数据保护,句子,84,J,,真实配置和凭据仅按当前任务需要读取、使用，不输出秘密值。
+784,docs/ai-maintenance/README.md,配置与数据保护,句子,129,J,,文档、日志和排障记录只保留脱敏后的必要信息，不复制邮件正文、原始 MIME 或完整供应商响应。
+785,docs/ai-maintenance/README.md,配置与数据保护,句子,239,J,,账号设置见 [Gmail OAuth](../gmail-oauth-setup.md)、[Telegram](../telegram-setup.md)、[Discord](../discord-setup.md) 和 [Gmail 直收通知](../gmail-direct-setup.md)，数据去向和保存期限见 [隐私说明](../privacy.md)。
