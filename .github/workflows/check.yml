@@ -16,5 +16,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:public --ref HEAD
+      - run: pnpm check:repo
       - run: pnpm typecheck
-      - run: pnpm build
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-report
+          path: dist/e2e-report.json
+          if-no-files-found: ignore

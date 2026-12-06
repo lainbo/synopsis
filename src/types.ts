@@ -37,7 +37,6 @@ export interface Env {
   OPENROUTER_ZDR?: string;
   SUMMARY_PROMPT?: string;
   ENVIRONMENT?: string;
-  VERSION?: string;
   CRON_LOCK_TTL_SECONDS?: string;
   NOTIFICATION_RETRY_LIMIT?: string;
 }

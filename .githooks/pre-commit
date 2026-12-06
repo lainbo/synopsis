@@ -1,4 +1,5 @@
 #!/bin/sh
 set -eu
 pnpm check:public --staged
+pnpm check:repo
 pnpm typecheck

@@ -9,9 +9,11 @@
     "typecheck": "tsc --noEmit",
     "verify:config": "node scripts/verify-summary-config.mjs",
     "build": "wrangler deploy --dry-run --config wrangler.example.jsonc --outdir dist",
+    "test:e2e": "pnpm build && node scripts/e2e.mjs",
     "hooks:enable": "git config --local core.hooksPath .githooks && git config --local synopsis.autoDeploy true",
     "hooks:disable": "git config --local synopsis.autoDeploy false",
-    "check:public": "node scripts/check-public-files.mjs"
+    "check:public": "node scripts/check-public-files.mjs",
+    "check:repo": "node scripts/check-repo.mjs"
   },
   "dependencies": {
     "hono": "4.13.8",
