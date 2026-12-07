@@ -154,10 +154,15 @@ export function buildDiscordSummaryComponents(
 }
 
 export function buildDiscordOriginalComponents(
-  options: { showDeleteWithGmail?: boolean } = {}
+  options: { showDeleteWithGmail?: boolean; summaryPending?: boolean } = {}
 ): DiscordActionRow[] {
   const buttons: DiscordButtonComponent[] = [
-    { type: 2, style: 2, label: "返回摘要", custom_id: DISCORD_CUSTOM_ID_BACK_SUMMARY }
+    {
+      type: 2,
+      style: 2,
+      label: options.summaryPending ? "⏳ 摘要生成中…" : "返回摘要",
+      custom_id: DISCORD_CUSTOM_ID_BACK_SUMMARY
+    }
   ];
 
   if (options.showDeleteWithGmail) {

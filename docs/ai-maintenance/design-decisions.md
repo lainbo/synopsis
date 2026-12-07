@@ -73,9 +73,9 @@ Discord 通知与交互有四项专门设计：
 - **私信渠道与服务器前置条件**：摘要与告警统一通过 `POST /users/@me/channels` 发往本人私信（DM），不在服务器频道内发消息，既保证每条验证码和摘要都能直接触发桌面与移动端推送通知，又避免服务器成员误看邮件或点击按钮。Discord 平台要求 Bot 与收信用户至少同处一个服务器且开启成员私信权限，否则返回 HTTP 403 / `50007`（记录为 `discord_cannot_dm_user`）。
 - **摘要用 `content`、原文用 `embed.description`**：Discord 对空 `content` 仅含 Embed 的 Bot 消息不在系统推送通知横幅中展示 Embed 文本；普通 `content` 上限为 2000 字符，足以完整容纳摘要和验证码，因此首次通知、「返回摘要」和告警写入 `content`；点「原文」时无需再次推送通知，切换为上限 4096 字符的 `embeds[0].description`，与 Telegram 的 4096 字符预览容量对齐。
 - **转义后限长与防预览注入**：Discord 按包含转义反斜杠在内的原始字符数校验长度。发送层先逐行转义 Markdown 控制符、保留验证码行单反引号码值、将裸 URL 包成 `<url>` 抑制链接卡片且不破坏地址中的下划线，并固定 `allowed_mentions: { parse: [] }`，最后在转义结果上按字素边界裁剪并剥离末尾悬空的单个反斜杠。
-- **3 秒交互时限**：Discord 要求 HTTP 交互在 3 秒内响应。「原文」只读 KV，直接返回 `UPDATE_MESSAGE`（type 7）一次往返完成切换；「返回摘要」涉及 AI 调用、「删邮件+消息」涉及外部接口调用，均立即返回 `DEFERRED_UPDATE_MESSAGE`（type 6），再由 `ctx.waitUntil()` 在后台更新交互原始消息或删除消息并操作 Gmail。
+- **3 秒交互时限**：Discord 要求 HTTP 交互在 3 秒内响应。「原文」只读 KV，直接返回 `UPDATE_MESSAGE`（type 7）一次往返完成切换；「返回摘要」涉及 AI 调用、「删邮件+消息」涉及外部接口调用，均立即应答，再由 `ctx.waitUntil()` 在后台更新交互原始消息或删除消息并操作 Gmail。「删邮件+消息」返回 `DEFERRED_UPDATE_MESSAGE`（type 6）；Discord 收到应答就结束按钮自带的加载效果，「返回摘要」因此返回只含 `components` 的 `UPDATE_MESSAGE`，原文保留，按钮显示「⏳ 摘要生成中…」，直到后台编辑把消息换成摘要。
 
-已知限制：后台任务在响应后最多运行 30 秒。「返回摘要」的单次 AI 请求超时为 12 秒，遇到超时重试、备用模型或 ZDR 降级时总耗时可能超过 30 秒，任务被中止后消息停在原文视图，没有提示，也不会留下 `discord_interaction_edit_failed` 日志；再点一次「返回摘要」即可。Telegram 的「返回摘要」在 webhook 请求内完成，不受这一限制。
+已知限制：后台任务在响应后最多运行 30 秒。「返回摘要」的单次 AI 请求超时为 12 秒，遇到超时重试、备用模型或 ZDR 降级时总耗时可能超过 30 秒，任务被中止后消息停在原文视图，按钮一直显示「⏳ 摘要生成中…」，也不会留下 `discord_interaction_edit_failed` 日志；该按钮仍可点击，再点一次即可。Telegram 的「返回摘要」在 webhook 请求内完成，不受这一限制。
 
 Telegram 消息通过 `sendMessage` / `editMessageText` 和 `parse_mode: HTML` 发送。发送层转义正文、保留段落空行，并将验证码转换成 `<code>` 供用户复制。调整渲染方式时须核对段落显示和验证码复制效果。
 

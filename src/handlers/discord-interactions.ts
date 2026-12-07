@@ -14,6 +14,7 @@ import {
   PRIMARY_GMAIL_ACCOUNT
 } from "../services/config";
 import {
+  buildDiscordOriginalComponents,
   buildDiscordOriginalUpdateData,
   buildDiscordSummaryUpdateData,
   deleteDiscordMessage,
@@ -207,7 +208,17 @@ export async function discordInteractionsHandler(c: AppContext): Promise<Respons
       record
     })
   );
-  return c.json({ type: CALLBACK_TYPE_DEFERRED_UPDATE_MESSAGE });
+  // Discord 收到应答就结束按钮自带的加载效果，而应答限时 3 秒，所以用按钮文字表示摘要仍在生成。
+  // 按钮保持可点，后台任务被中止时可以再点一次重试。
+  return c.json({
+    type: CALLBACK_TYPE_UPDATE_MESSAGE,
+    data: {
+      components: buildDiscordOriginalComponents({
+        showDeleteWithGmail: Boolean(mapping.gmailMessageId),
+        summaryPending: true
+      })
+    }
+  });
 }
 
 function parseComponentInteraction(

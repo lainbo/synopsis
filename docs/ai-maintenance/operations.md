@@ -100,7 +100,7 @@ curl http://localhost:8787/health
 | `gmail_trash_alert_failed` / `gmail_trash_alert_mapping_failed` 日志 | 上述提示发送失败，或提示已发出但映射写入失败，点重试会显示操作不可用或已过期 | 按 `gmail_trash_failed` 日志中的账号编号和 Gmail 消息 ID 到 Gmail 手动删除 |
 | `telegram_callback_answer_failed` 日志 | 回调应答失败，这次点击没有执行，消息和映射保留。`telegram_http_400` 通常表示点击已过期，例如 Telegram 断连恢复后才送达的积压点击 | 重新点按钮；持续出现时检查 `getWebhookInfo` 的 `last_synchronization_error_date`、Telegram 状态和 Bot token |
 | `telegram_delete_notice_failed` / `discord_delete_notice_failed` 日志 | 消息删不掉时，告知 Gmail 处理结果的提示发送失败 | 对照同一时间的 `gmail_trash_failed` 日志，或到 Gmail 确认邮件状态 |
-| `discord_interaction_edit_failed` 日志 | Discord「返回摘要」后台编辑交互原始消息失败 | 重新点击「返回摘要」，并检查 Discord 状态或摘要供应商耗时是否超过交互有效窗口 |
+| `discord_interaction_edit_failed` 日志 | Discord「返回摘要」后台编辑交互原始消息失败 | 重新点击原按钮（此时显示「⏳ 摘要生成中…」），并检查 Discord 状态或摘要供应商耗时是否超过交互有效窗口 |
 | `gmail_direct_push_unmatched` 日志 | 推送体无法解析，或其中的邮箱地址与所有账号监听记录的地址都不一致，推送入口返回 404 | 刚部署或刚添加账号时，等待下一轮 Cron 建立监听后由 Pub/Sub 重投；持续出现时检查该邮箱是否已停用直收、对应 refresh token 是否仍在、续期是否失败 |
 
 ## Cron 和补偿

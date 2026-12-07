@@ -215,6 +215,29 @@ async function setup({ routes = {}, env: envOverrides = {} } = {}) {
   };
 }
 
+async function setupDiscord() {
+  const keys = await webcrypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const publicKey = Buffer.from(await webcrypto.subtle.exportKey("raw", keys.publicKey)).toString("hex");
+  const t = await setup({
+    env: { NOTIFICATION_PROVIDER: "discord", DISCORD_PUBLIC_KEY: publicKey, DISCORD_BOT_TOKEN: "bot", DISCORD_USER_ID: "42" }
+  });
+  const timestamp = "1700000000";
+
+  return {
+    ...t,
+    sign: async (body) =>
+      Buffer.from(
+        await webcrypto.subtle.sign({ name: "Ed25519" }, keys.privateKey, new TextEncoder().encode(timestamp + body))
+      ).toString("hex"),
+    interact: (body, signature) =>
+      t.request("/discord/interactions", {
+        method: "POST",
+        headers: { "X-Signature-Ed25519": signature, "X-Signature-Timestamp": timestamp },
+        body
+      })
+  };
+}
+
 function processingStates(kv) {
   return kv.keys("processing:").map((key) => kv.json(key));
 }
@@ -620,27 +643,48 @@ const scenarios = {
   },
 
   "Discord 交互必须通过 Ed25519 验签": async (results) => {
-    const keys = await webcrypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
-    const publicKey = Buffer.from(await webcrypto.subtle.exportKey("raw", keys.publicKey)).toString("hex");
-    const t = await setup({
-      env: { NOTIFICATION_PROVIDER: "discord", DISCORD_PUBLIC_KEY: publicKey, DISCORD_BOT_TOKEN: "bot", DISCORD_USER_ID: "42" }
-    });
+    const t = await setupDiscord();
     const body = JSON.stringify({ type: 1 });
-    const timestamp = "1700000000";
-    const signature = Buffer.from(
-      await webcrypto.subtle.sign({ name: "Ed25519" }, keys.privateKey, new TextEncoder().encode(timestamp + body))
-    ).toString("hex");
-    const send = (sig, payload = body) =>
-      t.request("/discord/interactions", {
-        method: "POST",
-        headers: { "X-Signature-Ed25519": sig, "X-Signature-Timestamp": timestamp },
-        body: payload
-      });
-    const forged = await send("0".repeat(128));
-    const tampered = await send(signature, JSON.stringify({ type: 1, x: 1 }));
-    const valid = await send(signature);
+    const signature = await t.sign(body);
+    const forged = await t.interact(body, "0".repeat(128));
+    const tampered = await t.interact(JSON.stringify({ type: 1, x: 1 }), signature);
+    const valid = await t.interact(body, signature);
     check(results, forged.result?.status === 401 && tampered.result?.status === 401, "无效签名或改动过的请求体返回 401");
     check(results, valid.result?.status === 200 && (await valid.result.json()).type === 1, "有效签名的 PING 返回 type 1");
+  },
+
+  "Discord「返回摘要」：按钮显示生成中，直到摘要替换原文": async (results) => {
+    const t = await setupDiscord();
+    await t.deliver();
+    const mapping = t.kv.json(t.kv.keys("msgmap:discord:")[0]);
+    const body = JSON.stringify({
+      type: 3,
+      application_id: "99",
+      token: "interaction-token",
+      channel_id: mapping.channelId,
+      user: { id: "42" },
+      message: { id: mapping.messageId },
+      data: { custom_id: "back_summary" }
+    });
+    const { result } = await t.interact(body, await t.sign(body));
+    const { type, data } = await result.json();
+    const pendingButton = data?.components?.[0].components[0];
+    check(results, type === 7 && pendingButton?.label === "⏳ 摘要生成中…", "应答立即把按钮改为生成中");
+    check(results, pendingButton?.custom_id === "back_summary" && !pendingButton.disabled, "生成中的按钮可再次点击重试");
+    check(
+      results,
+      data && Object.keys(data).join() === "components" && data.components[0].components[1]?.custom_id === "trash_gmail",
+      "应答只更新按钮，原文和删除按钮保留"
+    );
+    const [edit] = t.upstream.of("discord").filter((call) => call.method === "PATCH");
+    const edited = edit && JSON.parse(edit.text);
+    check(
+      results,
+      edited?.content === "测试摘要" &&
+        edited.embeds.length === 0 &&
+        edited.components[0].components[0].custom_id === "view_raw",
+      "摘要生成后，同一次编辑替换原文并恢复「原文」按钮"
+    );
   }
 };
 

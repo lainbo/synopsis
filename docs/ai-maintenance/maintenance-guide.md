@@ -41,7 +41,7 @@ Cloudflare Email Sending 整封邮件上限为 25 MiB，包含正文和附件，
 ## Telegram 与 Discord 交互
 
 - Telegram callback 先调用 `answerCallbackQuery` 再执行操作：回调不带点击时间，应答结果是判断点击是否过期的唯一依据。应答失败时记录 `telegram_callback_answer_failed`，不执行操作并返回 200；返回 500 会让 Telegram 按退避重试，同一用户的回调共用投递队列，后续点击会被堵住。应答之后无法再显示 callback 通知，后续失败只能记日志或另发消息。
-- Discord HTTP 交互须在 3 秒内响应：需要外部请求的「返回摘要」和「删邮件+消息」先返回 `DEFERRED_UPDATE_MESSAGE`（type 6），再在 `ctx.waitUntil()` 后台完成；后台任务在响应后最多 30 秒，「返回摘要」遇到 AI 超时重试时可能被中止，消息停在原文视图。
+- Discord HTTP 交互须在 3 秒内响应：需要外部请求的操作先应答，再在 `ctx.waitUntil()` 后台完成。「返回摘要」用 `UPDATE_MESSAGE`（type 7）把按钮改为「⏳ 摘要生成中…」，「删邮件+消息」返回 `DEFERRED_UPDATE_MESSAGE`（type 6）。后台任务在响应后最多 30 秒，「返回摘要」遇到 AI 超时重试时可能被中止，消息停在原文视图，因此生成中的按钮须保持可点。
 - 涉及告警文案的改动同步 [运维文档](operations.md#告警语义)。
 
 ## AI 摘要
