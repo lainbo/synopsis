@@ -35,6 +35,7 @@ export interface DiscordButtonComponent {
   style: 2 | 4;
   label: string;
   custom_id: string;
+  disabled?: boolean;
 }
 
 export interface DiscordActionRow {
@@ -161,7 +162,8 @@ export function buildDiscordOriginalComponents(
       type: 2,
       style: 2,
       label: options.summaryPending ? "⏳ 摘要生成中…" : "返回摘要",
-      custom_id: DISCORD_CUSTOM_ID_BACK_SUMMARY
+      custom_id: DISCORD_CUSTOM_ID_BACK_SUMMARY,
+      disabled: options.summaryPending
     }
   ];
 

@@ -215,10 +215,11 @@ async function setup({ routes = {}, env: envOverrides = {} } = {}) {
   };
 }
 
-async function setupDiscord() {
+async function setupDiscord(routes = {}) {
   const keys = await webcrypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
   const publicKey = Buffer.from(await webcrypto.subtle.exportKey("raw", keys.publicKey)).toString("hex");
   const t = await setup({
+    routes,
     env: { NOTIFICATION_PROVIDER: "discord", DISCORD_PUBLIC_KEY: publicKey, DISCORD_BOT_TOKEN: "bot", DISCORD_USER_ID: "42" }
   });
   const timestamp = "1700000000";
@@ -236,6 +237,23 @@ async function setupDiscord() {
         body
       })
   };
+}
+
+async function clickBackSummary(t) {
+  const mapping = t.kv.json(t.kv.keys("msgmap:discord:")[0]);
+  const body = JSON.stringify({
+    type: 3,
+    application_id: "99",
+    token: "interaction-token",
+    channel_id: mapping.channelId,
+    user: { id: "42" },
+    message: { id: mapping.messageId },
+    data: { custom_id: "back_summary" }
+  });
+  const { result } = await t.interact(body, await t.sign(body));
+  const edits = t.upstream.of("discord").filter((call) => call.method === "PATCH");
+
+  return { reply: await result.json(), edits: edits.map((call) => JSON.parse(call.text)) };
 }
 
 function processingStates(kv) {
@@ -656,28 +674,15 @@ const scenarios = {
   "Discord「返回摘要」：按钮显示生成中，直到摘要替换原文": async (results) => {
     const t = await setupDiscord();
     await t.deliver();
-    const mapping = t.kv.json(t.kv.keys("msgmap:discord:")[0]);
-    const body = JSON.stringify({
-      type: 3,
-      application_id: "99",
-      token: "interaction-token",
-      channel_id: mapping.channelId,
-      user: { id: "42" },
-      message: { id: mapping.messageId },
-      data: { custom_id: "back_summary" }
-    });
-    const { result } = await t.interact(body, await t.sign(body));
-    const { type, data } = await result.json();
+    const { reply: { type, data }, edits: [edited] } = await clickBackSummary(t);
     const pendingButton = data?.components?.[0].components[0];
     check(results, type === 7 && pendingButton?.label === "⏳ 摘要生成中…", "应答立即把按钮改为生成中");
-    check(results, pendingButton?.custom_id === "back_summary" && !pendingButton.disabled, "生成中的按钮可再次点击重试");
+    check(results, pendingButton?.disabled === true, "生成中的按钮不能点击");
     check(
       results,
       data && Object.keys(data).join() === "components" && data.components[0].components[1]?.custom_id === "trash_gmail",
       "应答只更新按钮，原文和删除按钮保留"
     );
-    const [edit] = t.upstream.of("discord").filter((call) => call.method === "PATCH");
-    const edited = edit && JSON.parse(edit.text);
     check(
       results,
       edited?.content === "测试摘要" &&
@@ -685,6 +690,42 @@ const scenarios = {
         edited.components[0].components[0].custom_id === "view_raw",
       "摘要生成后，同一次编辑替换原文并恢复「原文」按钮"
     );
+  },
+
+  "Discord「返回摘要」超时或编辑失败：消息恢复可点击的按钮": async (results) => {
+    const slowRoutes = {};
+    const slow = await setupDiscord(slowRoutes);
+    await slow.deliver();
+    slowRoutes.ai = () => new Promise(() => {});
+    const realSetTimeout = globalThis.setTimeout;
+    const delays = [];
+    globalThis.setTimeout = (callback, ms, ...args) => {
+      delays.push(ms);
+      return realSetTimeout(callback, ms / 1000, ...args);
+    };
+    let timedOut;
+    try {
+      [timedOut] = (await clickBackSummary(slow)).edits;
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+    check(results, Math.max(...delays) < 30000, "在后台任务的 30 秒期限内结束等待");
+    check(
+      results,
+      timedOut?.content.includes("生成超时") && timedOut.components[0].components[0].custom_id === "view_raw",
+      "AI 迟迟不返回：显示超时说明和「原文」按钮"
+    );
+
+    let patches = 0;
+    const failing = await setupDiscord({
+      discord: (call) =>
+        call.method === "PATCH" && ++patches === 1 ? json({}, 500) : json({ id: "1", channel_id: "2" })
+    });
+    await failing.deliver();
+    const restored = (await clickBackSummary(failing)).edits[1];
+    const button = restored?.components[0].components[0];
+    check(results, restored?.embeds[0]?.description.includes("测试邮件"), "摘要写入失败：消息保留原文");
+    check(results, button?.label === "返回摘要" && !button.disabled, "摘要写入失败：恢复可点击的「返回摘要」");
   }
 };
 

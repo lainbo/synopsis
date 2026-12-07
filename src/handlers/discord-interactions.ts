@@ -50,6 +50,10 @@ const MESSAGE_FLAG_EPHEMERAL = 64;
 const DISCORD_DELETE_PARTIAL_SUCCESS_TEXT =
   "Gmail 邮件已在垃圾箱或已不存在，但 Discord 消息删除失败，请重试或手动删除";
 
+// waitUntil 在响应后最多运行 30 秒，留出编辑消息的时间，避免任务被中止后按钮一直禁用。
+const DISCORD_SUMMARY_DEADLINE_MS = 25000;
+const DISCORD_SUMMARY_TIMEOUT_TEXT = "AI 摘要失败：生成超时，请稍后重试。";
+
 interface DiscordInteractionPayload {
   type?: unknown;
   application_id?: unknown;
@@ -208,8 +212,7 @@ export async function discordInteractionsHandler(c: AppContext): Promise<Respons
       record
     })
   );
-  // Discord 收到应答就结束按钮自带的加载效果，而应答限时 3 秒，所以用按钮文字表示摘要仍在生成。
-  // 按钮保持可点，后台任务被中止时可以再点一次重试。
+  // Discord 收到应答就结束按钮自带的加载效果，而应答限时 3 秒，所以改用禁用的按钮表示摘要仍在生成。
   return c.json({
     type: CALLBACK_TYPE_UPDATE_MESSAGE,
     data: {
@@ -279,24 +282,41 @@ async function regenerateDiscordSummaryInBackground(
     record: EmailCacheRecord;
   }
 ): Promise<void> {
+  const { applicationId, interactionToken, action, messageId } = input.parsed;
+  const buttonOptions = { showDeleteWithGmail: Boolean(input.mapping.gmailMessageId) };
+
   try {
-    const text = await regenerateEmailSummaryText(env, input.record);
+    const text = await regenerateSummaryBeforeDeadline(env, input.record);
     await editDiscordInteractionOriginal(
-      input.parsed.applicationId,
-      input.parsed.interactionToken,
-      buildDiscordSummaryUpdateData(text, {
-        showDeleteWithGmail: Boolean(input.mapping.gmailMessageId)
-      })
+      applicationId,
+      interactionToken,
+      buildDiscordSummaryUpdateData(text, buttonOptions)
     );
-    logInfo("discord_interaction_done", {
-      action: input.parsed.action,
-      messageId: input.parsed.messageId
-    });
+    logInfo("discord_interaction_done", { action, messageId });
   } catch (error) {
-    logError("discord_interaction_edit_failed", error, {
-      messageId: input.parsed.messageId
+    logError("discord_interaction_edit_failed", error, { messageId });
+    await editDiscordInteractionOriginal(
+      applicationId,
+      interactionToken,
+      buildDiscordOriginalUpdateData(buildOriginalEmailText(input.record), buttonOptions)
+    ).catch((restoreError) => {
+      logError("discord_interaction_restore_failed", restoreError, { messageId });
     });
   }
+}
+
+async function regenerateSummaryBeforeDeadline(
+  env: Env,
+  record: EmailCacheRecord
+): Promise<string> {
+  let timer: number | null = null;
+  const deadline = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve(DISCORD_SUMMARY_TIMEOUT_TEXT), DISCORD_SUMMARY_DEADLINE_MS);
+  });
+
+  return Promise.race([regenerateEmailSummaryText(env, record), deadline]).finally(() =>
+    clearTimeout(timer)
+  );
 }
 
 async function deleteDiscordAndTrashGmail(
