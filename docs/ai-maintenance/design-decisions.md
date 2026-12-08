@@ -82,7 +82,7 @@ Discord 采用 HTTP Interactions（`POST /discord/interactions`）而非 Gateway
 Discord 通知与交互有四项专门设计：
 
 - **私信渠道与服务器前置条件**：摘要与告警统一通过 `POST /users/@me/channels` 发往本人私信（DM），不在服务器频道内发消息，既保证每条验证码和摘要都能直接触发桌面与移动端推送通知，又避免服务器成员误看邮件或点击按钮。Discord 平台要求 Bot 与收信用户至少同处一个服务器且开启成员私信权限，否则返回 HTTP 403 / `50007`（记录为 `discord_cannot_dm_user`）。
-- **摘要用 `content`、原文用 `embed.description`**：Discord 对空 `content` 仅含 Embed 的 Bot 消息不在系统推送通知横幅中展示 Embed 文本；普通 `content` 上限为 2000 字符，足以完整容纳摘要和验证码，因此首次通知、「返回摘要」和告警写入 `content`；点「原文」时无需再次推送通知，切换为上限 4096 字符的 `embeds[0].description`，与 Telegram 的 4096 字符预览容量对齐。
+- **摘要和原文都用 `embed.description`**：Discord 消息没有气泡，普通 `content` 正文与机器人名字容易混在一起，Embed 卡片带边框和底色，单条上限 4096 字符，与 Telegram 对齐。`content` 为空时，Discord 桌面端的系统通知取第一个 Embed 的描述作为正文（依据 2026-12-08 的网页端脚本）；手机推送由 Discord 服务端生成，尚未实测。Components V2 的容器同样有卡片样式，但手机推送不显示文字（[discord-api-docs#7854](https://github.com/discord/discord-api-docs/issues/7854)），所以不采用。
 - **转义后限长与防预览注入**：Discord 按包含转义反斜杠在内的原始字符数校验长度。发送层先逐行转义 Markdown 控制符、保留验证码行单反引号码值、将裸 URL 包成 `<url>` 抑制链接卡片且不破坏地址中的下划线，并固定 `allowed_mentions: { parse: [] }`，最后在转义结果上按字素边界裁剪并剥离末尾悬空的单个反斜杠。
 - **3 秒交互时限**：Discord 要求 HTTP 交互在 3 秒内响应，应答之前按钮显示自带的加载效果。「原文」和「删邮件+消息」都要等待 Gmail，所以先等结果，2 秒内完成就直接随应答返回，一次往返完成操作；超过 2 秒先返回 `DEFERRED_UPDATE_MESSAGE`（type 6），再在后台补上结果。「返回摘要」要等待 AI，加入队列后立即返回只含 `components` 的 `UPDATE_MESSAGE`（type 7），原文保留，按钮禁用并显示「⏳ 摘要生成中…」，直到队列任务把消息换成摘要。
 

@@ -486,7 +486,7 @@ const scenarios = {
     check(results, Math.max(...delays) === 3600, "重试间隔最长 1 小时");
     delete routes.discord;
     await t.later();
-    check(results, t.sends().at(-1).json.content.includes("测试摘要"), "恢复后送达摘要");
+    check(results, t.sends().at(-1).json.embeds[0].description.includes("测试摘要"), "恢复后送达摘要");
     check(results, t.queue.delayed.length === 0, "送达后不再重试");
     check(results, t.upstream.count("ai") === 1 && t.upstream.count("gmail.api") === gmailReads, "只读取一次邮件、请求一次 AI");
     check(
@@ -807,6 +807,7 @@ const scenarios = {
     await t.deliver();
     const [raw, trash] = t.sends()[0].json.components[0].components;
     check(results, raw.label === "原文" && trash.label === "🗑 删邮件+消息", "摘要带两个按钮");
+    check(results, t.sends()[0].json.content === "" && t.sends()[0].json.embeds[0].description === "测试摘要", "摘要显示在卡片中");
     const original = await t.click(raw.custom_id);
     check(results, original.type === 7 && original.data.embeds[0].description.includes("这是一封测试邮件"), "点「原文」一次往返显示正文");
     check(results, original.data.content === "" && original.data.components[0].components[0].label === "返回摘要", "原文替换摘要，按钮变为「返回摘要」");
@@ -824,8 +825,8 @@ const scenarios = {
     check(results, type === 7 && pending.label === "⏳ 摘要生成中…" && pending.disabled === true, "应答立即把按钮改为不可点击的生成中");
     check(results, Object.keys(data).join() === "components" && trash.custom_id.startsWith("del:"), "应答只更新按钮，原文和删除按钮保留");
     check(results, t.upstream.count("ai") === 2, "重新请求 AI");
-    check(results, edit?.path === "/api/v10/channels/2/messages/1" && edit.json.content === "测试摘要", "摘要写回原消息");
-    check(results, edit?.json.embeds.length === 0 && edit.json.components[0].components[0].label === "原文", "同一次编辑去掉原文并恢复「原文」按钮");
+    check(results, edit?.path === "/api/v10/channels/2/messages/1" && edit.json.embeds[0].description === "测试摘要", "摘要写回原消息");
+    check(results, edit?.json.content === "" && edit.json.components[0].components[0].label === "原文", "同一次编辑恢复「原文」按钮");
     check(results, t.sends().length === 1, "不另发消息");
   },
 
@@ -840,7 +841,8 @@ const scenarios = {
       Object.assign(routes, broken);
       await t.click("sum:1:g1");
       const edit = t.edits().at(-1)?.json;
-      check(results, edit?.content.includes(expected) && edit.content.includes("请稍后重试"), `${label}：显示原因`);
+      const text = edit?.embeds[0].description;
+      check(results, text?.includes(expected) && text.includes("请稍后重试"), `${label}：显示原因`);
       check(results, edit?.components[0].components[0].disabled === false, `${label}：按钮可点击`);
     }
 
@@ -851,7 +853,7 @@ const scenarios = {
     await t.click("sum:1:g1");
     delete routes.discord;
     await t.later();
-    check(results, t.edits().length === 2 && t.edits()[1].json.content === "测试摘要", "写回失败：稍后重试并恢复");
+    check(results, t.edits().length === 2 && t.edits()[1].json.embeds[0].description === "测试摘要", "写回失败：稍后重试并恢复");
     check(results, t.upstream.count("ai") === 2, "写回重试不再请求 AI");
 
     routes.discord = (call) => (call.method === "PATCH" ? json({}, 404) : undefined);
