@@ -1,5 +1,3 @@
-import type { SummaryResult } from "./email-summary";
-
 export const SUMMARY_TIMEOUT_MS = 12000;
 // 思考 token 与正文共用输出上限，低思考强度也可能用掉数百个。
 export const SUMMARY_MAX_OUTPUT_TOKENS = 2048;
@@ -19,13 +17,7 @@ const GENERIC_ERROR_DETAILS = new Set(["error", "forbidden", "unauthorized"]);
 
 export type SummaryRequestResult =
   | { ok: true; summary: string; model: string }
-  | {
-      ok: false;
-      reason: string;
-      detail?: string;
-      model?: string;
-      retryAfterMs?: number;
-    };
+  | { ok: false; reason: string; detail?: string; retryAfterMs?: number };
 
 export async function requestSummaryWithRetry(
   requestOnce: () => Promise<SummaryRequestResult>,
@@ -55,19 +47,6 @@ export function isRetryableSummaryReason(provider: string, reason: string): bool
   const status = Number(/^http_(\d{3})$/.exec(failure)?.[1]);
 
   return RETRYABLE_FAILURES.has(failure) || RETRYABLE_HTTP_STATUSES.has(status) || status >= 500;
-}
-
-export function toSummaryResult(
-  result: SummaryRequestResult,
-  flags: { privacyDowngraded: boolean; fallbackModelUsed: boolean }
-): SummaryResult {
-  if (result.ok) {
-    const { summary, model } = result;
-    return { ok: true, summary, model, ...flags };
-  }
-
-  const { reason, detail, model } = result;
-  return { ok: false, reason, detail, model, ...flags };
 }
 
 export function isAbortError(error: unknown): boolean {

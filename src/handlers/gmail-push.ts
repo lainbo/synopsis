@@ -1,22 +1,19 @@
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
+import { enqueue } from "../jobs/queue";
 import { base64UrlDecode } from "../services/base64url";
 import {
   findGmailDirectAccount,
   getGmailDirectConfig,
-  syncGmailDirectMessages
+  maintainGmailDirect
 } from "../services/gmail-direct";
 import type { Env } from "../types";
-import { logError, logInfo } from "../utils/logging";
+import { logInfo } from "../utils/logging";
 
 type AppContext = Context<{ Bindings: Env }>;
 
-// 低于 Pub/Sub 推送订阅默认的 10 秒确认期限，超过期限未响应会被重投。
-const PUSH_SYNC_WAIT_MS = 8000;
-
-export async function gmailPushHandler(c: AppContext) {
-  const config = getGmailDirectConfig(c.env);
-
-  if (!config) {
+// 未启用直收时返回 404，token 不匹配返回 401。
+export const requireGmailDirect: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
+  if (!getGmailDirectConfig(c.env)) {
     return c.notFound();
   }
 
@@ -26,26 +23,28 @@ export async function gmailPushHandler(c: AppContext) {
     return new Response("Unauthorized", { status: 401 });
   }
 
-  const emailAddress = await readPushEmailAddress(c);
-  const account =
-    emailAddress && await findGmailDirectAccount(c.env, config.accounts, emailAddress);
+  return next();
+};
 
-  // 监听记录尚未写入该邮箱地址时返回 404，Pub/Sub 按订阅设置重投，等 Cron 续期补上地址。
+// 推送内容只用来确定账号，读取新增邮件由队列完成。
+export async function gmailPushHandler(c: AppContext): Promise<Response> {
+  const emailAddress = await readPushEmailAddress(c);
+  const account = emailAddress && await findGmailDirectAccount(c.env, emailAddress);
+
+  // 监听记录中没有该邮箱地址时返回 404，Pub/Sub 按订阅设置重投。
   if (!account) {
     logInfo("gmail_direct_push_unmatched");
     return c.notFound();
   }
 
-  // 推送内容只用来确定账号并唤醒同步。同步失败时照常确认，避免 Pub/Sub 重投；
-  // 同步位置不前进，下一次推送会重新拉取。
-  const sync = syncGmailDirectMessages(c.env, c.executionCtx, account).catch((error) => {
-    logError("gmail_direct_sync_failed", error, { account });
-  });
+  await enqueue(c.env, { type: "gmail_sync", account });
 
-  // 后台任务只能在响应后再运行 30 秒，同步和它发起的摘要通知共用这段时间。先等同步结束再确认，
-  // 通知就有完整的 30 秒；同步较慢时最多等待 PUSH_SYNC_WAIT_MS，剩余部分转入后台。
-  c.executionCtx.waitUntil(sync);
-  await Promise.race([sync, new Promise((resolve) => setTimeout(resolve, PUSH_SYNC_WAIT_MS))]);
+  return c.json({ ok: true });
+}
+
+// 部署或新增账号后手动建立监听，不必等到每天的定时任务。
+export async function gmailWatchHandler(c: AppContext): Promise<Response> {
+  await maintainGmailDirect(c.env);
 
   return c.json({ ok: true });
 }

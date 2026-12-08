@@ -3,7 +3,7 @@ export interface SummaryFailureTextOptions {
   privacyDowngraded?: boolean;
 }
 
-export function formatSummaryFailureForTelegram(
+export function formatSummaryFailure(
   reason: string,
   options: SummaryFailureTextOptions = {}
 ): string {
@@ -75,32 +75,6 @@ export function formatSummaryFailureForTelegram(
   return withDetail(fallback, detail);
 }
 
-export function formatSummaryExceptionForTelegram(error: unknown): string {
-  if (
-    error instanceof Error &&
-    error.message.includes("Missing required environment binding")
-  ) {
-    if (error.message.includes("GEMINI_")) {
-      return formatSummaryFailureForTelegram("gemini_config_invalid");
-    }
-
-    if (error.message.includes("OPENROUTER_")) {
-      return formatSummaryFailureForTelegram("openrouter_config_invalid");
-    }
-
-    return formatSummaryFailureForTelegram("summary_config_invalid");
-  }
-
-  if (
-    error instanceof Error &&
-    error.message.includes("Invalid SUMMARY_PROVIDER")
-  ) {
-    return formatSummaryFailureForTelegram("summary_config_invalid");
-  }
-
-  return "AI 摘要失败：请求异常，请检查配置或稍后重试";
-}
-
 function normalizeSummaryReason(reason: string): string {
   const normalized = reason.trim();
 
@@ -170,8 +144,6 @@ export const MESSAGE_TRUNCATION_NOTICE = "（内容过长，已截断。完整�
 export const PRIVACY_ROUTE_NOTICE =
   "隐私路由提示：本次已取消请求中的 ZDR（供应商不保留请求数据）限制后重试。实际数据保留规则以供应商和账号设置为准。";
 
-export function withPrivacyRouteNotice(text: string, privacyDowngraded: boolean): string {
-  return privacyDowngraded && !text.endsWith(PRIVACY_ROUTE_NOTICE)
-    ? `${text}\n\n${PRIVACY_ROUTE_NOTICE}`
-    : text;
+export function withPrivacyRouteNotice(text: string, privacyDowngraded = false): string {
+  return privacyDowngraded ? `${text}\n\n${PRIVACY_ROUTE_NOTICE}` : text;
 }

@@ -12,9 +12,9 @@ import type { Env } from "../types";
 export async function insertGmailMessage(
   env: Env,
   rawBytes: Uint8Array
-): Promise<{ id: string; threadId?: string }> {
+): Promise<string> {
   const boundary = createMultipartBoundary();
-  const record = await readGmailJson<{ id?: unknown; threadId?: unknown } | null>(
+  const record = await readGmailJson<{ id?: unknown } | null>(
     env,
     PRIMARY_GMAIL_ACCOUNT,
     "insert",
@@ -35,10 +35,7 @@ export async function insertGmailMessage(
     throw new GmailApiError("Gmail insert failed", "invalid_gmail_insert_response");
   }
 
-  return {
-    id: record.id.trim(),
-    threadId: typeof record.threadId === "string" ? record.threadId : undefined
-  };
+  return record.id.trim();
 }
 
 export async function trashGmailMessage(
@@ -46,17 +43,7 @@ export async function trashGmailMessage(
   account: string,
   messageId: string
 ): Promise<void> {
-  const normalizedMessageId = messageId.trim();
-
-  if (!normalizedMessageId) {
-    throw new GmailApiError("Gmail trash failed", "gmail_trash_message_id_missing");
-  }
-
-  const messageUrl = gmailUserUrl(
-    env,
-    account,
-    `/messages/${encodeURIComponent(normalizedMessageId)}`
-  );
+  const messageUrl = gmailUserUrl(env, account, `/messages/${encodeURIComponent(messageId)}`);
 
   try {
     const message = await readGmailJson<{ labelIds?: string[] }>(

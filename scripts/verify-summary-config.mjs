@@ -12,6 +12,7 @@ async function main() {
   const notificationProvider = parseNotificationProvider(vars.NOTIFICATION_PROVIDER);
   const summaryProvider = parseSummaryProvider(vars.SUMMARY_PROVIDER);
 
+  validateMailQueue(config.queues);
   validateBaseUrl(vars[`${summaryProvider.toUpperCase()}_BASE_URL`]);
   if (summaryProvider === "openai") {
     if (!parseOptionalString(vars.OPENAI_MODEL)) fail("通用模式必须配置 OPENAI_MODEL。");
@@ -187,6 +188,15 @@ async function fetchOpenRouterModels() {
       .filter((model) => model && typeof model.id === "string")
       .map((model) => model.id)
   );
+}
+
+// 缺少生产者时收到的邮件无法入队，缺少消费者时摘要不会发出。
+function validateMailQueue(queues) {
+  const queue = queues?.producers?.find(({ binding }) => binding === "MAIL_QUEUE")?.queue;
+
+  if (!queue || !queues.consumers?.some((consumer) => consumer.queue === queue)) {
+    fail("wrangler.jsonc 缺少 MAIL_QUEUE 队列的 producers 或 consumers，请参照 wrangler.example.jsonc 补上 queues。");
+  }
 }
 
 function parseNotificationProvider(value) {

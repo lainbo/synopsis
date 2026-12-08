@@ -10,7 +10,6 @@ import {
   sanitizeErrorDetail,
   SUMMARY_MAX_OUTPUT_TOKENS,
   SUMMARY_TIMEOUT_MS,
-  toSummaryResult,
   type SummaryRequestResult
 } from "./summary-request";
 import type { SummaryMailInput, SummaryResult } from "./email-summary";
@@ -43,25 +42,18 @@ export async function generateGeminiSummary(
   let model: string;
 
   try {
-    prompt = buildSummaryPrompt(env, { to: mail.to, text: mail.text || "" });
+    prompt = buildSummaryPrompt(env, mail);
     model = normalizeGeminiModelId(getRequiredEnv(env, "GEMINI_MODEL"));
     getRequiredEnv(env, "GEMINI_API_KEY");
     getApiBaseUrl(env.GEMINI_BASE_URL, "https://generativelanguage.googleapis.com/v1beta");
   } catch {
-    return {
-      ok: false,
-      reason: "gemini_config_invalid",
-      privacyDowngraded: false,
-      fallbackModelUsed: false
-    };
+    return { ok: false, reason: "gemini_config_invalid" };
   }
 
-  const result = await requestSummaryWithRetry(
+  return requestSummaryWithRetry(
     () => requestSummaryOnce(env, prompt, model),
     (reason) => isRetryableSummaryReason("gemini", reason)
   );
-
-  return toSummaryResult(result, { privacyDowngraded: false, fallbackModelUsed: false });
 }
 
 async function requestSummaryOnce(
@@ -140,41 +132,40 @@ async function parseSummaryResponse(
   }
 
   const record = payload as Record<string, unknown>;
-  const model = parseResponseModel(record, defaultModel);
   const candidates = record.candidates;
 
   if (!Array.isArray(candidates) || candidates.length === 0) {
     if (hasBlockedPrompt(record)) {
-      return { ok: false, reason: "gemini_blocked", model };
+      return { ok: false, reason: "gemini_blocked" };
     }
 
-    return { ok: false, reason: "gemini_invalid_response", model };
+    return { ok: false, reason: "gemini_invalid_response" };
   }
 
   const first = candidates[0];
 
   if (!first || typeof first !== "object") {
-    return { ok: false, reason: "gemini_invalid_response", model };
+    return { ok: false, reason: "gemini_invalid_response" };
   }
 
   const candidate = first as Record<string, unknown>;
   const finishReason = parseFinishReason(candidate.finishReason);
 
   if (finishReason === "MAX_TOKENS") {
-    return { ok: false, reason: "gemini_output_truncated", model };
+    return { ok: false, reason: "gemini_output_truncated" };
   }
 
   if (finishReason && BLOCKED_FINISH_REASONS.has(finishReason)) {
-    return { ok: false, reason: "gemini_blocked", model };
+    return { ok: false, reason: "gemini_blocked" };
   }
 
   const summary = extractSummaryText(candidate);
 
   if (!summary) {
-    return { ok: false, reason: "gemini_empty_summary", model };
+    return { ok: false, reason: "gemini_empty_summary" };
   }
 
-  return { ok: true, summary, model };
+  return { ok: true, summary, model: parseResponseModel(record, defaultModel) };
 }
 
 function parseResponseModel(payload: Record<string, unknown>, defaultModel: string): string {

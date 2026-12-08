@@ -26,12 +26,12 @@ pnpm exec wrangler secret put GMAIL_REFRESH_TOKEN
 
 三个值必须属于同一客户端及授权流程。不要共享 Playground 会话、授权响应截图或含凭据的请求链接。Worker 在运行时刷新 access token，只缓存在内存中。
 
-`gmail.insert` 用于写入 MIME 原件，`gmail.modify` 用于查询状态、移入垃圾箱，以及可选的 [Gmail 直收通知](gmail-direct-setup.md) 读取邮件和建立监听。直收通知的其他 Gmail 账号使用同一个客户端另行授权，只需要 `gmail.modify`，步骤见 [添加更多 Gmail 账号](gmail-direct-setup.md#添加更多-gmail-账号)。撤销授权、修改某些账号设置或触发 Google 令牌规则后，可能需要重新授权。出现 Gmail 授权失效告警时，更新对应 Secret 后观察下一封邮件。
+`gmail.insert` 用于写入 MIME 原件，`gmail.modify` 用于读取邮件生成摘要和显示原文、移入垃圾箱，以及为可选的 [Gmail 直收通知](gmail-direct-setup.md) 建立监听。直收通知的其他 Gmail 账号使用同一个客户端另行授权，只需要 `gmail.modify`，步骤见 [添加更多 Gmail 账号](gmail-direct-setup.md#添加更多-gmail-账号)。撤销授权、修改某些账号设置或触发 Google 令牌规则后，可能需要重新授权。通知中出现“Gmail 授权已失效”时，更新对应 Secret 后观察下一封邮件。
 
 ## Cloudflare Email Sending
 
 按 [Cloudflare Email Service 文档](https://developers.cloudflare.com/email-service/) 开通发送功能并验证域名。将发件地址写入私有配置的 `send_email.allowed_sender_addresses`，同一地址作为 `CF_EMAIL_FROM` Secret。将能独立收到邮件的地址作为 `BACKUP_EMAIL_TO`，避免把兜底邮件又路由回本 Worker。
 
-Gmail 失败后尝试该发送绑定，邮件附带原始 MIME 文件 `original.eml`。供应商接受发送即记录备份完成，并发送或补偿兜底告警；“接受发送”不等于已经确认最终投递。
+Gmail 失败后尝试该发送绑定，邮件附带原始 MIME 文件 `original.eml`。供应商接受发送即视为备份完成，摘要消息会附上写入 Gmail 失败的原因；“接受发送”不等于已经确认最终投递。
 
-Gmail 和 Cloudflare Email Sending 都失败时记录失败原因、尝试发送严重告警并抛错，让 Email Routing 重试。兜底需要可用的发件域名验证及发送配额。
+Gmail 和 Cloudflare Email Sending 都失败时发送告警并抛错，由发件方重投。兜底需要可用的发件域名验证及发送配额。

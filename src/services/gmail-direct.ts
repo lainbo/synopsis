@@ -1,35 +1,14 @@
-import { base64UrlDecode } from "./base64url";
-import {
-  getMaxParseBytes,
-  getRequiredEnv,
-  gmailAccountVar,
-  PRIMARY_GMAIL_ACCOUNT
-} from "./config";
+import { enqueue, enqueueAlert } from "../jobs/queue";
+import { getRequiredEnv, gmailAccountVar, PRIMARY_GMAIL_ACCOUNT } from "./config";
 import { GmailApiError, gmailUserUrl, readGmailJson } from "./gmail-api";
 import { putKvValue } from "./kv-write";
-import { findHeader, parseEmailForProcessing } from "./mime-parser";
-import {
-  buildNotificationPendingPatch,
-  startEmailNotification
-} from "./notification-orchestrator";
-import { isProcessingId } from "./processing-id";
-import {
-  buildParseStatePatch,
-  loadProcessingState,
-  mergeProcessingState
-} from "./processing-state";
-import {
-  sendGmailDirectCursorResetAlert,
-  sendGmailDirectWatchAlert
-} from "./reliability-alerts";
+import { loadMailReceipt, saveMailReceipt } from "./mail-receipt";
 import type { Env } from "../types";
+import { getErrorReason } from "../utils/error-reason";
 import { logError, logInfo } from "../utils/logging";
 
 // 第 2 个起的直收账号由带编号的 refresh token 变量确定。
 const EXTRA_ACCOUNT_PATTERN = /^GMAIL_REFRESH_TOKEN_([2-9]|[1-9]\d+)$/;
-const WATCH_ALERT_TTL_SECONDS = 86400;
-// watch 最长 7 天有效，Google 建议每天续期一次。
-const WATCH_RENEW_BEFORE_MS = 6 * 24 * 60 * 60 * 1000;
 
 interface GmailDirectConfig {
   topic: string;
@@ -37,18 +16,9 @@ interface GmailDirectConfig {
 }
 
 interface GmailDirectWatch {
-  topic: string;
-  label: string;
   labelId: string;
   emailAddress?: string;
-  expiration: number;
   historyId: string;
-}
-
-interface GmailMessage {
-  labelIds?: string[];
-  sizeEstimate: number;
-  payload: { headers: Array<{ name: string; value: string }> };
 }
 
 interface GmailHistoryPage {
@@ -74,12 +44,11 @@ export function getGmailDirectConfig(env: Env): GmailDirectConfig | null {
 // 推送通知中的 emailAddress 与建立监听时记录的邮箱地址对应到账号。
 export async function findGmailDirectAccount(
   env: Env,
-  accounts: string[],
   emailAddress: string
 ): Promise<string | undefined> {
   const address = emailAddress.toLowerCase();
 
-  for (const account of accounts) {
+  for (const account of getGmailDirectConfig(env)?.accounts ?? []) {
     const watch = await loadWatch(env, account);
 
     if (watch?.emailAddress?.toLowerCase() === address) {
@@ -90,66 +59,34 @@ export async function findGmailDirectAccount(
   return undefined;
 }
 
-export async function renewGmailDirectWatch(
-  env: Env,
-  topic: string,
-  account: string,
-  now: Date
-): Promise<void> {
-  const watch = await loadWatch(env, account);
+// 每天一次：续期各账号的监听，并同步一次新增邮件。
+// 监听最长 7 天有效，某天续期失败时次日再试；直收邮件间隔很长时，每天同步可以避免同步位置过期。
+export async function maintainGmailDirect(env: Env): Promise<void> {
+  const config = getGmailDirectConfig(env);
 
-  try {
-    const label = getRequiredEnv(env, gmailAccountVar("GMAIL_DIRECT_LABEL", account));
+  if (!config) {
+    return;
+  }
 
-    if (
-      watch?.emailAddress &&
-      watch.topic === topic &&
-      watch.label === label &&
-      watch.expiration - now.getTime() > WATCH_RENEW_BEFORE_MS
-    ) {
-      return;
+  for (const account of config.accounts) {
+    try {
+      await renewWatch(env, config.topic, account);
+    } catch (error) {
+      logError("gmail_direct_watch_failed", error, { account });
+      await enqueueAlert(env, [
+        `Gmail 直收监听续期失败（账号 ${account}）`,
+        "",
+        `原因: ${getErrorReason(error)}`,
+        "现有监听到期前仍会推送；持续失败到期后，直接发到 Gmail 的邮件每天只同步一次，域名邮件不受影响。",
+        `请检查 ${gmailAccountVar("GMAIL_REFRESH_TOKEN", account)} 授权、GMAIL_DIRECT_TOPIC、${gmailAccountVar("GMAIL_DIRECT_LABEL", account)} 和 Pub/Sub 主题授权。`
+      ]);
     }
 
-    const labelId = await findLabelId(env, account, label);
-    const { emailAddress } = await readProfile(env, account);
-    const result = await readGmailJson<{ historyId: string; expiration: string }>(
-      env,
-      account,
-      "watch",
-      gmailUserUrl(env, account, "/watch"),
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          topicName: topic,
-          labelIds: [labelId],
-          labelFilterBehavior: "include"
-        })
-      }
-    );
-    const expiration = Number(result.expiration);
-    const next: GmailDirectWatch = {
-      topic,
-      label,
-      labelId,
-      emailAddress,
-      expiration,
-      historyId: result.historyId
-    };
-
-    await putKvValue(env.MAIL_KV, directKey(account, "watch"), JSON.stringify(next));
-    logInfo("gmail_direct_watch_renewed", { account, expiration });
-  } catch (error) {
-    await sendWatchAlertOnce(env, account, error);
-    throw error;
+    await enqueue(env, { type: "gmail_sync", account });
   }
 }
 
-export async function syncGmailDirectMessages(
-  env: Env,
-  ctx: Pick<ExecutionContext, "waitUntil">,
-  account: string
-): Promise<void> {
+export async function syncGmailDirectMessages(env: Env, account: string): Promise<void> {
   const watch = await loadWatch(env, account);
 
   if (!watch) {
@@ -164,111 +101,54 @@ export async function syncGmailDirectMessages(
 
   if (!added) {
     await resetCursor(env, account);
-    const alert = await sendGmailDirectCursorResetAlert(env, account);
-
-    if (!alert.ok) {
-      logError("gmail_direct_cursor_alert_failed", alert.reason, { account });
-    }
+    await enqueueAlert(env, [
+      `Gmail 直收同步位置已过期（账号 ${account}）`,
+      "",
+      "已从当前位置重新开始同步，此前未通知的 Gmail 直收邮件不会补发，请在 Gmail 中查看。"
+    ]);
     return;
   }
 
-  let failed = false;
+  for (const id of added.messageIds) {
+    const receiptId = `${withAccount("gmail", account)}:${id}`;
 
-  for (const messageId of added.messageIds) {
-    try {
-      await ingestGmailDirectMessage(env, ctx, account, messageId);
-    } catch (error) {
-      failed = true;
-      logError("gmail_direct_message_failed", error, { account, gmail_message_id: messageId });
+    // Gmail 可能为同一封邮件连续推送多次，KV 中的同步位置又要稍后才能读到新值。
+    if ((await loadMailReceipt(env.MAIL_KV, receiptId)).queued) {
+      continue;
     }
+
+    await enqueue(env, { type: "mail", ref: { account, id } });
+    await saveMailReceipt(env.MAIL_KV, receiptId, { queued: true });
   }
 
-  // 有邮件失败时保留原同步位置，下一次推送重新拉取；已处理的邮件按处理状态跳过。
-  if (!failed && added.historyId !== cursor) {
+  if (added.historyId !== cursor) {
     await putKvValue(env.MAIL_KV, cursorKey, added.historyId);
   }
 }
 
-async function ingestGmailDirectMessage(
-  env: Env,
-  ctx: Pick<ExecutionContext, "waitUntil">,
-  account: string,
-  messageId: string
-): Promise<void> {
-  const processingId = `${withAccount("gmail", account)}:${messageId}`;
-  const existing = await loadProcessingState(env.MAIL_KV, processingId);
-
-  if (existing.backup_done === true) {
-    return;
-  }
-
-  const messageUrl = gmailUserUrl(env, account, `/messages/${encodeURIComponent(messageId)}`);
-  let message: GmailMessage;
-
-  try {
-    message = await readGmailJson<GmailMessage>(
-      env,
-      account,
-      "message_get",
-      `${messageUrl}?format=metadata`
-    );
-  } catch (error) {
-    // 同步前已被彻底删除的邮件无需通知，也不能卡住同步位置。
-    if (error instanceof GmailApiError && error.status === 404) {
-      logInfo("gmail_direct_message_skipped", { processingId, reason: "not_found" });
-      return;
+async function renewWatch(env: Env, topic: string, account: string): Promise<void> {
+  const label = getRequiredEnv(env, gmailAccountVar("GMAIL_DIRECT_LABEL", account));
+  const labelId = await findLabelId(env, account, label);
+  const { emailAddress } = await readProfile(env, account);
+  const { historyId, expiration } = await readGmailJson<{ historyId: string; expiration: string }>(
+    env,
+    account,
+    "watch",
+    gmailUserUrl(env, account, "/watch"),
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        topicName: topic,
+        labelIds: [labelId],
+        labelFilterBehavior: "include"
+      })
     }
+  );
+  const watch: GmailDirectWatch = { labelId, emailAddress, historyId };
 
-    throw error;
-  }
-
-  const headers = message.payload.headers.map(({ name, value }) => ({
-    key: name.toLowerCase(),
-    value
-  }));
-  // 垃圾邮件和被其他过滤器直接删除的邮件不通知；
-  // 带 X-Processing-Id 的是本项目发往 Gmail 的兜底邮件，原邮件已经通知过。
-  const skippedLabel = message.labelIds?.find((id) => id === "SPAM" || id === "TRASH");
-  const skipReason =
-    skippedLabel?.toLowerCase() ??
-    (isProcessingId(findHeader(headers, "x-processing-id") ?? null) ? "fallback_copy" : null);
-
-  if (skipReason) {
-    logInfo("gmail_direct_message_skipped", { processingId, reason: skipReason });
-    return;
-  }
-
-  const parsed = await parseEmailForProcessing({
-    processingId,
-    envelope: {
-      from: findHeader(headers, "from") ?? "",
-      to: findHeader(headers, "delivered-to") ?? "",
-      headers
-    },
-    rawSize: message.sizeEstimate,
-    maxParseBytes: getMaxParseBytes(env),
-    readRaw: async () => base64UrlDecode(
-      (await readGmailJson<{ raw: string }>(
-        env,
-        account,
-        "message_get",
-        `${messageUrl}?format=raw`
-      )).raw
-    )
-  });
-
-  const state = await mergeProcessingState(env.MAIL_KV, processingId, {
-    ...buildParseStatePatch(parsed),
-    ...buildNotificationPendingPatch(env, existing),
-    backup_done: true,
-    backup_provider: "gmail",
-    backup_done_at: new Date().toISOString(),
-    gmail_message_id: messageId,
-    gmail_account: account,
-    incrementAttempt: true
-  });
-
-  await startEmailNotification({ env, ctx, processingId, parsed, state });
+  await putKvValue(env.MAIL_KV, directKey(account, "watch"), JSON.stringify(watch));
+  logInfo("gmail_direct_watch_renewed", { account, expiration: Number(expiration) });
 }
 
 async function listAddedMessageIds(
@@ -350,33 +230,15 @@ async function findLabelId(env: Env, account: string, name: string): Promise<str
   return label.id;
 }
 
-// 续期每 5 分钟重试一次，告警每天最多发送一次。
-async function sendWatchAlertOnce(env: Env, account: string, error: unknown): Promise<void> {
-  const alertKey = directKey(account, "watch_alert");
-
-  if ((await env.MAIL_KV.get(alertKey)) !== null) {
-    return;
-  }
-
-  const alert = await sendGmailDirectWatchAlert(env, account, error);
-
-  if (!alert.ok) {
-    logError("gmail_direct_watch_alert_failed", alert.reason, { account });
-    return;
-  }
-
-  await env.MAIL_KV.put(alertKey, "1", { expirationTtl: WATCH_ALERT_TTL_SECONDS });
-}
-
 function loadWatch(env: Env, account: string): Promise<GmailDirectWatch | null> {
   return env.MAIL_KV.get<GmailDirectWatch>(directKey(account, "watch"), "json");
 }
 
-function directKey(account: string, name: "watch" | "cursor" | "watch_alert"): string {
+function directKey(account: string, name: "watch" | "cursor"): string {
   return `${withAccount("gmail-direct", account)}:${name}`;
 }
 
-// 账号 1 的 KV 键和处理编号不带账号编号，与变量命名一致。
+// 账号 1 的 KV 键不带账号编号，与变量命名一致。
 function withAccount(prefix: string, account: string): string {
   return account === PRIMARY_GMAIL_ACCOUNT ? prefix : `${prefix}:${account}`;
 }

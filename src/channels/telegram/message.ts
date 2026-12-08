@@ -1,0 +1,92 @@
+import type { MailRef } from "../../services/gmail-mail";
+import { MESSAGE_TRUNCATION_NOTICE, PRIVACY_ROUTE_NOTICE } from "../../services/summary-error-text";
+import { VERIFICATION_CODE_LINE_PATTERN } from "../../services/summary-prompt";
+import { truncateAtGraphemeBoundary } from "../../utils/text-limit";
+import { encodeButtonData, type MailAction } from "../button-data";
+
+const TELEGRAM_MESSAGE_LIMIT = 4096;
+const TELEGRAM_CALLBACK_DATA_BYTES = 64;
+
+export interface TelegramMessageData {
+  text: string;
+  parse_mode: "HTML";
+  link_preview_options: { is_disabled: true };
+  reply_markup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> };
+}
+
+export function buildSummaryMessage(text: string, ref?: MailRef): TelegramMessageData {
+  return buildMessage(text, ref && buildKeyboard(ref, "原文", "raw"));
+}
+
+export function buildOriginalMessage(text: string, ref: MailRef): TelegramMessageData {
+  return buildMessage(text, buildKeyboard(ref, "返回摘要", "sum"));
+}
+
+function buildMessage(
+  text: string,
+  replyMarkup: TelegramMessageData["reply_markup"]
+): TelegramMessageData {
+  return {
+    text: renderHtmlMessage(text),
+    parse_mode: "HTML",
+    link_preview_options: { is_disabled: true },
+    reply_markup: replyMarkup
+  };
+}
+
+function buildKeyboard(
+  ref: MailRef,
+  label: string,
+  action: MailAction
+): TelegramMessageData["reply_markup"] {
+  return {
+    inline_keyboard: [
+      [
+        { text: label, callback_data: buildCallbackData(action, ref) },
+        { text: "🗑 删邮件+消息", callback_data: buildCallbackData("del", ref) }
+      ]
+    ]
+  };
+}
+
+function buildCallbackData(action: MailAction, ref: MailRef): string {
+  return encodeButtonData(
+    action,
+    ref,
+    (data) => new TextEncoder().encode(data).length <= TELEGRAM_CALLBACK_DATA_BYTES
+  );
+}
+
+function renderHtmlMessage(text: string): string {
+  return limitMessageText(text.replaceAll("\r\n", "\n"))
+    .split("\n")
+    .map(renderHtmlLine)
+    .join("\n");
+}
+
+function limitMessageText(text: string): string {
+  if (text.length <= TELEGRAM_MESSAGE_LIMIT) return text;
+
+  const hasPrivacyNotice = text.endsWith(PRIVACY_ROUTE_NOTICE);
+  const body = hasPrivacyNotice ? text.slice(0, -PRIVACY_ROUTE_NOTICE.length).trimEnd() : text;
+  const suffix = `\n\n${MESSAGE_TRUNCATION_NOTICE}${hasPrivacyNotice ? `\n\n${PRIVACY_ROUTE_NOTICE}` : ""}`;
+  // 在 HTML 转义前保守计数。
+  return truncateAtGraphemeBoundary(body, TELEGRAM_MESSAGE_LIMIT - suffix.length).trimEnd() + suffix;
+}
+
+function renderHtmlLine(line: string): string {
+  const codeMatch = VERIFICATION_CODE_LINE_PATTERN.exec(line);
+
+  if (codeMatch) {
+    return `验证码: <code>${escapeHtml(codeMatch[1]!)}</code>`;
+  }
+
+  return escapeHtml(line);
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}

@@ -1,6 +1,6 @@
 import { compile } from "html-to-text";
-import type { EmailCacheRecord } from "./email-cache";
-import type { ParsedEmailForProcessing } from "./mime-parser";
+import type { SummaryMailInput } from "./email-summary";
+import type { ParsedEmail } from "./mime-parser";
 import { truncateAtGraphemeBoundary } from "../utils/text-limit";
 
 const MAX_SUMMARY_INPUT_LENGTH = 40000;
@@ -24,42 +24,39 @@ const convertHtmlToText = compile({
   ]
 });
 
-export function buildReadableEmailBody(parsed: ParsedEmailForProcessing): string {
-  const text = normalizeWhitespace(parsed.text);
-  const htmlText = htmlToReadableText(parsed.html);
+export function buildSummaryInput(email: ParsedEmail): SummaryMailInput {
+  const body = buildReadableBody(email);
+  const input = [...buildHeaderLines(email), ...(body ? [`正文:\n${body}`] : [])].join("\n\n");
+
+  return {
+    to: email.to,
+    // 限制单封邮件交给 AI 的内容量，控制超长邮件产生的模型费用。
+    text: input.length > MAX_SUMMARY_INPUT_LENGTH
+      ? `${truncateAtGraphemeBoundary(input, MAX_SUMMARY_INPUT_LENGTH).trimEnd()}\n\n${SUMMARY_INPUT_TRUNCATION_NOTICE}`
+      : input,
+    skippedReason: email.skippedReason
+  };
+}
+
+export function buildOriginalEmailText(email: ParsedEmail): string {
+  return `${buildHeaderLines(email).join("\n")}\n\n${buildReadableBody(email) || "(无纯文本正文)"}`;
+}
+
+function buildHeaderLines({ from, to, subject, date }: ParsedEmail): string[] {
+  return [
+    from && `发件人: ${from}`,
+    to && `收件人: ${to}`,
+    subject && `主题: ${subject}`,
+    date && `时间: ${date}`
+  ].filter((line): line is string => Boolean(line));
+}
+
+function buildReadableBody(email: ParsedEmail): string {
+  const text = normalizeWhitespace(email.text);
+  const htmlText = htmlToReadableText(email.html);
 
   // 部分发件系统的纯文本部分只有签名或占位文字，正文只在 HTML 中。
   return text.length * 2 >= htmlText.length ? text : htmlText;
-}
-
-export function buildSummaryInputText(parsed: ParsedEmailForProcessing): string {
-  const lines = [
-    parsed.from ? `发件人: ${parsed.from}` : null,
-    parsed.to.length > 0 ? `收件人: ${parsed.to.join(", ")}` : null,
-    parsed.subject ? `主题: ${parsed.subject}` : null,
-    parsed.date ? `时间: ${parsed.date}` : null
-  ].filter((line): line is string => Boolean(line));
-
-  const body = buildReadableEmailBody(parsed);
-  const input = [...lines, body ? `正文:\n${body}` : null]
-    .filter((line): line is string => Boolean(line))
-    .join("\n\n");
-
-  // 限制单封邮件交给 AI 的内容量，控制超长邮件产生的模型费用。
-  return input.length > MAX_SUMMARY_INPUT_LENGTH
-    ? `${truncateAtGraphemeBoundary(input, MAX_SUMMARY_INPUT_LENGTH).trimEnd()}\n\n${SUMMARY_INPUT_TRUNCATION_NOTICE}`
-    : input;
-}
-
-export function buildOriginalEmailText(record: EmailCacheRecord): string {
-  const headerLines = [
-    record.metadata.from ? `发件人: ${record.metadata.from}` : null,
-    record.metadata.to.length > 0 ? `收件人: ${record.metadata.to.join(", ")}` : null,
-    record.metadata.subject ? `主题: ${record.metadata.subject}` : null,
-    record.metadata.date ? `时间: ${record.metadata.date}` : null
-  ].filter((line): line is string => Boolean(line));
-  const body = record.text || "(无纯文本正文)";
-  return `${headerLines.join("\n")}\n\n${body}`;
 }
 
 function htmlToReadableText(html: string): string {

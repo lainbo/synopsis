@@ -1,8 +1,8 @@
 # Telegram 私聊设置
 
-项目只允许本人和 Bot 的私聊。回调同时检查 webhook secret、`chat.type=private`、目标 chat ID、点击者 ID 和消息映射。群聊、频道和其他用户不能查看邮件或执行删除。
+项目只允许本人和 Bot 的私聊。回调同时检查 webhook secret、`chat.type=private`、目标 chat ID 和点击者 ID。群聊、频道和其他用户不能查看邮件或执行删除。
 
-通知渠道采用二选一模式：`NOTIFICATION_PROVIDER` 默认为 `telegram`；如改为 `discord`，摘要与告警将切换至 [Discord 私信](discord-setup.md)。
+通知渠道采用二选一模式：`NOTIFICATION_PROVIDER` 默认为 `telegram`；如改为 `discord`，摘要与告警将切换至 [Discord 私信](discord-setup.md)，保留 Telegram Secrets 时旧消息上的按钮照常可用。
 
 ## Bot 与本人 ID
 
@@ -61,9 +61,11 @@ Telegram 会携带 `X-Telegram-Bot-Api-Secret-Token` 请求头。缺少或不匹
 
 长摘要在发送或编辑时会裁剪，保留截断说明及完整隐私路由提示。原文查看也会截断长正文，完整邮件请在备份邮箱中查看。
 
-- 查看原文：在摘要消息上点「原文」，当前消息改为可读正文；长邮件会截断，完整原件看 Gmail。
-- 返回摘要：出现在原文视图上。点击后先提示「正在重新生成摘要…」，再用当前 AI 配置重新生成，只改这条 Telegram 消息，不更新 KV 缓存；可能产生额外 API 费用。重新生成依赖尚未过期的正文缓存和消息映射。
-- 删邮件+消息：仅在 Gmail 主备份成功或来自 [Gmail 直收](gmail-direct-setup.md) 时出现。点击后不弹提示，Telegram 消息立即删除，Gmail 中对应的邮件随后在后台移入垃圾箱。后台处理失败时 Bot 另发一条「Gmail 邮件移入垃圾箱失败」提示，点其中的「🗑 重试删除」再试一次，也可以到 Gmail 手动删除。消息超过 Telegram 的 48 小时删除期限而删不掉时，当场处理 Gmail，Bot 另发一条消息告知结果，消息和映射保留以便重试。走 Cloudflare Email Sending 兜底时没有这个按钮，也不会清理兜底邮箱里的副本。缓存有效期 7 天。
+- 原文：从 Gmail 读取这封邮件，当前消息换成可读正文；长邮件会截断，完整原件看 Gmail。
+- 返回摘要：出现在原文视图上，重新读取邮件并用当前 AI 配置再生成一次摘要，可以用来刷新不满意的摘要；可能产生额外 API 费用。点击后提示「正在重新生成摘要…」，完成后当前消息换成新摘要；生成失败时消息显示原因，点「原文」后可以再试。
+- 删邮件+消息：先将 Gmail 中的这封邮件移入垃圾箱，成功后删除当前消息。Gmail 操作失败时消息和按钮都保留，Bot 另发一条消息说明原因，可以直接再点一次。消息超过 Telegram 的 48 小时删除期限时，改写为「邮件已移入 Gmail 垃圾箱」，需要手动删除。
 - 点击过期：Telegram 没能及时把点击送达时（例如服务端短暂断连），这次点击不再执行，消息保持原样，重新点一次即可。
+
+按钮本身带有 Gmail 中的邮件编号，不会过期，原件还在 Gmail 中就能使用。走 Cloudflare Email Sending 兜底的邮件不在 Gmail 中，消息不带按钮。
 
 Bot 私聊属于 Telegram 云端聊天；正文预览和验证码会进入 Telegram。详见 [隐私说明](privacy.md)。

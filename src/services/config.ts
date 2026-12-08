@@ -1,6 +1,5 @@
 import type { Env } from "../types";
 
-export type NotificationProvider = "telegram" | "discord";
 export type SummaryProvider = "openai" | "openrouter" | "gemini";
 
 export function getRequiredEnv(env: Env, key: keyof Env): string {
@@ -11,31 +10,6 @@ export function getRequiredEnv(env: Env, key: keyof Env): string {
   }
 
   return value.trim();
-}
-
-class NotificationProviderError extends Error {
-  readonly reason = "notification_provider_invalid";
-
-  constructor() {
-    super("Invalid NOTIFICATION_PROVIDER");
-    this.name = "NotificationProviderError";
-  }
-}
-
-export function parseNotificationProvider(env: Env): NotificationProvider | undefined {
-  const value = env.NOTIFICATION_PROVIDER?.trim().toLowerCase() || "telegram";
-
-  return value === "telegram" || value === "discord" ? value : undefined;
-}
-
-export function getNotificationProvider(env: Env): NotificationProvider {
-  const provider = parseNotificationProvider(env);
-
-  if (!provider) {
-    throw new NotificationProviderError();
-  }
-
-  return provider;
 }
 
 export function getSummaryProvider(env: Env): SummaryProvider {
@@ -96,23 +70,12 @@ export function getDiscordUserId(env: Env): string {
   return id;
 }
 
-export const TELEGRAM_RETRY_DELAY_MS = 5 * 60 * 1000;
-
-const DEFAULT_NOTIFICATION_RETRY_LIMIT = 3;
 const DEFAULT_MAX_PARSE_BYTES = 10485760;
 
-export function getNotificationRetryLimit(env: Env): number {
-  return parsePositiveInteger(env.NOTIFICATION_RETRY_LIMIT, DEFAULT_NOTIFICATION_RETRY_LIMIT);
-}
-
 export function getMaxParseBytes(env: Env): number {
-  return parsePositiveInteger(env.MAX_PARSE_BYTES, DEFAULT_MAX_PARSE_BYTES);
-}
+  const parsed = Number(env.MAX_PARSE_BYTES);
 
-export function parsePositiveInteger(value: string | undefined, fallback: number): number {
-  const parsed = Number(value);
-
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_PARSE_BYTES;
 }
 
 export function getOpenAIExtraBody(env: Env): Record<string, unknown> {

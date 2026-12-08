@@ -1,8 +1,8 @@
 # Discord 私信设置
 
-项目只允许本人和 Bot 的私信（Direct Message）。交互请求同时检查 Ed25519 公钥签名、私信上下文（非服务器频道）、本人用户 ID、私信频道 ID 和消息映射。服务器频道和其他用户不能查看邮件或执行删除。
+项目只允许本人和 Bot 的私信（Direct Message）。交互请求同时检查 Ed25519 公钥签名、私信上下文（非服务器频道）和本人用户 ID。服务器频道和其他用户不能查看邮件或执行删除。
 
-通知渠道采用二选一模式：在 `wrangler.jsonc` 的 `vars` 中设置 `"NOTIFICATION_PROVIDER": "discord"` 后，所有摘要通知、告警和定时补偿均走 Discord 私信，无需填写 [Telegram](telegram-setup.md) 配置（已保存的 Telegram Secrets 可保留，方便日后改回 `"telegram"` 切换）。
+通知渠道采用二选一模式：在 `wrangler.jsonc` 的 `vars` 中设置 `"NOTIFICATION_PROVIDER": "discord"` 后，所有摘要和告警都发到 Discord 私信，无需填写 [Telegram](telegram-setup.md) 配置。从 Telegram 切换过来时保留 Telegram Secrets，旧消息上的按钮照常可用，也方便日后切换回去。
 
 ## 应用、Bot 与共同服务器
 
@@ -37,7 +37,7 @@ JS
 
 ## 配置交互端点 URL
 
-在 `wrangler.jsonc` 的 `vars` 中设置 `"NOTIFICATION_PROVIDER": "discord"`、写入 `DISCORD_PUBLIC_KEY` 并部署 Worker 后，可通过下方命令直接注册交互端点地址（也可在 Discord 开发者门户 **General Information** 页面的 **Interactions Endpoint URL** 手动填写并保存）。Discord 会向该地址发送带 `X-Signature-Ed25519` 和 `X-Signature-Timestamp` 请求头的 `PING` 请求以及无效签名测试请求；Worker 通过 Web Crypto Ed25519 验签通过后即可保存成功：
+写入 `DISCORD_PUBLIC_KEY` 并部署 Worker 后，可通过下方命令直接注册交互端点地址（也可在 Discord 开发者门户 **General Information** 页面的 **Interactions Endpoint URL** 手动填写并保存）。Discord 会向该地址发送带 `X-Signature-Ed25519` 和 `X-Signature-Timestamp` 请求头的 `PING` 请求以及无效签名测试请求；Worker 通过 Web Crypto Ed25519 验签通过后即可保存成功：
 
 ```bash
 node --env-file=.dev.vars --input-type=module <<'JS'
@@ -60,7 +60,7 @@ try {
 JS
 ```
 
-`NOTIFICATION_PROVIDER` 未设为 `discord` 或未配置 `DISCORD_PUBLIC_KEY` 时，`/discord/interactions` 返回 404；签名缺失或校验失败返回 401。
+未配置 `DISCORD_PUBLIC_KEY` 时，`/discord/interactions` 返回 404；签名缺失或校验失败返回 401。
 
 ## 修改 Bot 头像或名称后
 
@@ -105,8 +105,10 @@ JS
 
 摘要和告警使用普通消息正文（上限 2000 字符）发送，使桌面端和移动端系统通知横幅直接显示摘要与验证码；查看原文时切换为 Embed 描述视图（上限 4096 字符），完整邮件请在备份邮箱中查看。
 
-- 查看原文：在摘要消息上点「原文」，当前消息即时更新为邮件头与可读正文视图；长邮件会截断，完整原件看 Gmail。
-- 返回摘要：出现在原文视图上。点击后按钮变为不可点击的「⏳ 摘要生成中…」，Worker 在后台用当前 AI 配置重新生成摘要，完成后把当前 Discord 消息换成摘要，不更新 KV 缓存；可能产生额外 API 费用。重新生成依赖尚未过期的正文缓存和消息映射。超过 25 秒仍未生成时，消息显示「AI 摘要失败：生成超时，请稍后重试。」，点「原文」后可再次点「返回摘要」。
-- 删邮件+消息：仅在 Gmail 主备份成功或来自 [Gmail 直收](gmail-direct-setup.md) 时出现。点击后先删除 Discord 消息，再在后台将 Gmail 中对应的邮件移入垃圾箱。后台移入垃圾箱失败时，Bot 另发一条带「🗑 重试删除」按钮的提示，也可以到 Gmail 手动删除；Discord 消息删除失败时当场处理 Gmail 并另发私信告知结果，保留映射供重试。走 Cloudflare Email Sending 兜底时没有这个按钮。缓存有效期 7 天。
+- 原文：从 Gmail 读取这封邮件，当前消息换成邮件头与可读正文；长邮件会截断，完整原件看 Gmail。
+- 返回摘要：出现在原文视图上，重新读取邮件并用当前 AI 配置再生成一次摘要，可以用来刷新不满意的摘要；可能产生额外 API 费用。点击后按钮变为不可点击的「⏳ 摘要生成中…」，完成后当前消息换成新摘要。生成失败时消息显示原因，点「原文」后可以再试。
+- 删邮件+消息：先将 Gmail 中的这封邮件移入垃圾箱，成功后删除当前消息。Gmail 操作失败时消息和按钮都保留，并收到一条只有本人可见的提示，可以直接再点一次。
+
+按钮本身带有 Gmail 中的邮件编号，不会过期，原件还在 Gmail 中就能使用。点击「原文」或「删邮件+消息」后，按钮在等待 Gmail 期间显示 Discord 自带的加载效果。走 Cloudflare Email Sending 兜底的邮件不在 Gmail 中，消息不带按钮。
 
 Bot 私信属于 Discord 云端消息；摘要、正文预览和验证码会进入 Discord。详见 [隐私说明](privacy.md)。

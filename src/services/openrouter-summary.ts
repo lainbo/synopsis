@@ -12,7 +12,6 @@ import {
   sanitizeErrorDetail,
   SUMMARY_MAX_OUTPUT_TOKENS,
   SUMMARY_TIMEOUT_MS,
-  toSummaryResult,
   type SummaryRequestResult
 } from "./summary-request";
 import type { Env } from "../types";
@@ -32,10 +31,6 @@ interface OpenRouterProviderPreferences {
   allow_fallbacks?: boolean;
 }
 
-type ModelSummaryResult = SummaryRequestResult & {
-  privacyDowngraded: boolean;
-};
-
 const ZDR_ROUTE_UNAVAILABLE_PATTERN = /zdr|no (?:endpoint|available|provider)/i;
 
 export async function generateOpenRouterSummary(
@@ -48,36 +43,25 @@ export async function generateOpenRouterSummary(
   let fallbackModel: string | undefined;
 
   try {
-    prompt = buildSummaryPrompt(env, { to: mail.to, text: mail.text || "" });
+    prompt = buildSummaryPrompt(env, mail);
     zdrEnabled = isZdrEnabled(env);
     primaryModel = getRequiredEnv(env, "OPENROUTER_MODEL");
     fallbackModel = getOptionalFallbackModel(env, primaryModel);
     getRequiredEnv(env, "OPENROUTER_API_KEY");
     getApiBaseUrl(env.OPENROUTER_BASE_URL, "https://openrouter.ai/api/v1");
   } catch {
-    return {
-      ok: false,
-      reason: "openrouter_config_invalid",
-      privacyDowngraded: false,
-      fallbackModelUsed: false
-    };
+    return { ok: false, reason: "openrouter_config_invalid" };
   }
 
   const primaryProviders = getProviderOrder(env.OPENROUTER_PROVIDERS);
 
   // 配置了备用模型时，主模型只请求一次；遇到可切换错误时，由备用模型负责重试和 ZDR 降级。
-  const primary: ModelSummaryResult = fallbackModel
-    ? {
-        ...(await requestSummaryOnce(env, prompt, primaryModel, zdrEnabled, primaryProviders)),
-        privacyDowngraded: false
-      }
+  const primary: SummaryResult = fallbackModel
+    ? await requestSummaryOnce(env, prompt, primaryModel, zdrEnabled, primaryProviders)
     : await requestSummaryForModel(env, prompt, primaryModel, zdrEnabled, primaryProviders);
 
   if (primary.ok || !fallbackModel || !shouldSwitchToFallbackModel(primary.reason)) {
-    return toSummaryResult(primary, {
-      privacyDowngraded: primary.privacyDowngraded,
-      fallbackModelUsed: false
-    });
+    return primary;
   }
 
   const fallback = await requestSummaryForModel(
@@ -87,12 +71,8 @@ export async function generateOpenRouterSummary(
     zdrEnabled,
     getProviderOrder(env.OPENROUTER_FALLBACK_PROVIDERS)
   );
-  const result = toSummaryResult(fallback, {
-    privacyDowngraded: fallback.privacyDowngraded,
-    fallbackModelUsed: fallback.ok
-  });
 
-  return result.ok ? { ...result, primaryFailureReason: primary.reason } : result;
+  return fallback.ok ? { ...fallback, primaryFailureReason: primary.reason } : fallback;
 }
 
 function isZdrEnabled(env: Env): boolean {
@@ -107,7 +87,7 @@ async function requestSummaryForModel(
   model: string,
   zdrEnabled: boolean,
   providerOrder?: string[]
-): Promise<ModelSummaryResult> {
+): Promise<SummaryResult> {
   const first = await requestSummary(env, prompt, model, zdrEnabled, providerOrder);
 
   if (!first.ok && zdrEnabled && shouldDowngradeZdr(first.reason)) {
@@ -116,7 +96,7 @@ async function requestSummaryForModel(
     return { ...retry, privacyDowngraded: true };
   }
 
-  return { ...first, privacyDowngraded: false };
+  return first;
 }
 
 function requestSummary(

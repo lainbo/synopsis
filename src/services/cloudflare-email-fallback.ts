@@ -1,5 +1,5 @@
 import { getRequiredEnv } from "./config";
-import type { ParsedEmailForProcessing } from "./mime-parser";
+import type { ParsedEmail } from "./mime-parser";
 import type { Env } from "../types";
 
 const DEFAULT_FALLBACK_TEXT =
@@ -18,9 +18,9 @@ export class CloudflareEmailFallbackError extends Error {
 export async function sendCloudflareFallback(
   env: Env,
   processingId: string,
-  parsed: ParsedEmailForProcessing,
+  parsed: ParsedEmail,
   rawBytes: Uint8Array
-): Promise<{ messageId?: string }> {
+): Promise<void> {
   const email = {
     to: getRequiredEnv(env, "BACKUP_EMAIL_TO"),
     from: getRequiredEnv(env, "CF_EMAIL_FROM"),
@@ -29,7 +29,7 @@ export async function sendCloudflareFallback(
     html: parsed.html || undefined,
     headers: {
       "X-Original-From": parsed.from,
-      "X-Original-To": parsed.to.join(", "),
+      "X-Original-To": parsed.to,
       "X-Processing-Id": processingId
     },
     attachments: [
@@ -43,11 +43,7 @@ export async function sendCloudflareFallback(
   };
 
   try {
-    const response = await env.EMAIL.send(email);
-
-    return typeof response.messageId === "string"
-      ? { messageId: response.messageId }
-      : {};
+    await env.EMAIL.send(email);
   } catch {
     throw new CloudflareEmailFallbackError("cloudflare_email_failed");
   }

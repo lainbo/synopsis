@@ -7,13 +7,10 @@ import {
   parseRetryAfterMs,
   requestSummaryWithRetry,
   SUMMARY_TIMEOUT_MS,
-  toSummaryResult,
   type SummaryRequestResult
 } from "./summary-request";
 import type { SummaryMailInput, SummaryResult } from "./email-summary";
 import type { Env } from "../types";
-
-const SUMMARY_FLAGS = { privacyDowngraded: false, fallbackModelUsed: false };
 
 export async function generateOpenAISummary(
   env: Env,
@@ -32,19 +29,17 @@ export async function generateOpenAISummary(
       reasoning_effort: "low",
       ...getOpenAIExtraBody(env),
       model,
-      messages: [{ role: "user", content: buildSummaryPrompt(env, { to: mail.to, text: mail.text || "" }) }],
+      messages: [{ role: "user", content: buildSummaryPrompt(env, mail) }],
       stream: false
     });
   } catch {
-    return { ok: false, reason: "openai_config_invalid", ...SUMMARY_FLAGS };
+    return { ok: false, reason: "openai_config_invalid" };
   }
 
-  const result = await requestSummaryWithRetry(
+  return requestSummaryWithRetry(
     () => requestSummaryOnce(url, apiKey, body, model),
     (reason) => isRetryableSummaryReason("openai", reason)
   );
-
-  return toSummaryResult(result, SUMMARY_FLAGS);
 }
 
 async function requestSummaryOnce(
@@ -73,14 +68,12 @@ async function requestSummaryOnce(
     return {
       ok: false,
       reason: `openai_http_${response.status}`,
-      model,
       retryAfterMs: parseRetryAfterMs(response.headers.get("Retry-After"))
     };
   } catch (error) {
     return {
       ok: false,
-      reason: isAbortError(error) ? "openai_timeout" : "openai_fetch_failed",
-      model
+      reason: isAbortError(error) ? "openai_timeout" : "openai_fetch_failed"
     };
   } finally {
     clearTimeout(timeout);

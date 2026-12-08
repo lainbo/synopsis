@@ -1,14 +1,10 @@
-import { isAbortError } from "./summary-request";
-
-export type ChatCompletionResult =
-  | { ok: true; summary: string; model: string }
-  | { ok: false; reason: string; model?: string };
+import { isAbortError, type SummaryRequestResult } from "./summary-request";
 
 export async function parseChatCompletionResponse(
   response: Response,
   defaultModel: string,
   provider: "openai" | "openrouter"
-): Promise<ChatCompletionResult> {
+): Promise<SummaryRequestResult> {
   let payload: unknown;
 
   try {
@@ -24,17 +20,16 @@ export async function parseChatCompletionResponse(
     return { ok: false, reason: `${provider}_invalid_response` };
   }
 
-  const model = parseResponseModel(payload, defaultModel);
   const choices = (payload as Record<string, unknown>).choices;
 
   if (!Array.isArray(choices)) {
-    return { ok: false, reason: `${provider}_invalid_response`, model };
+    return { ok: false, reason: `${provider}_invalid_response` };
   }
 
   const first = choices[0];
 
   if (!first || typeof first !== "object") {
-    return { ok: false, reason: `${provider}_invalid_response`, model };
+    return { ok: false, reason: `${provider}_invalid_response` };
   }
 
   const choice = first as Record<string, unknown>;
@@ -47,25 +42,25 @@ export async function parseChatCompletionResponse(
     choice.finish_reason === "content_filter" ||
     (typeof refusal === "string" && refusal.trim())
   ) {
-    return { ok: false, reason: `${provider}_blocked`, model };
+    return { ok: false, reason: `${provider}_blocked` };
   }
 
   if (hasTruncatedFinishReason(first)) {
-    return { ok: false, reason: `${provider}_output_truncated`, model };
+    return { ok: false, reason: `${provider}_output_truncated` };
   }
 
   if (!message || typeof message !== "object") {
-    return { ok: false, reason: `${provider}_invalid_response`, model };
+    return { ok: false, reason: `${provider}_invalid_response` };
   }
 
   const content = (message as Record<string, unknown>).content;
   const summary = typeof content === "string" ? content.trim() : "";
 
   if (!summary) {
-    return { ok: false, reason: `${provider}_empty_summary`, model };
+    return { ok: false, reason: `${provider}_empty_summary` };
   }
 
-  return { ok: true, summary, model };
+  return { ok: true, summary, model: parseResponseModel(payload, defaultModel) };
 }
 
 function hasTruncatedFinishReason(choice: object): boolean {

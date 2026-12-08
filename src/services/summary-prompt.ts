@@ -1,3 +1,4 @@
+import type { SummaryMailInput } from "./email-summary";
 import type { Env } from "../types";
 import { truncateAtGraphemeBoundary } from "../utils/text-limit";
 
@@ -64,23 +65,18 @@ ${EMAIL_TEXT_PLACEHOLDER}
 <<<EMAIL_CONTENT_END>>>
 `.trim();
 
-export interface SummaryPromptMail {
-  to: string;
-  text?: string;
-}
-
-export function buildSummaryPrompt(env: Env, mail: SummaryPromptMail): string {
+export function buildSummaryPrompt(env: Env, mail: SummaryMailInput): string {
   const template = env.SUMMARY_PROMPT?.trim() || DEFAULT_SUMMARY_PROMPT;
   const to = limitMailTo(mail.to);
   const prompt = template.replace(/\{\{(MAIL_TO|EMAIL_TEXT)\}\}/g, (_, name: string) =>
-    name === "MAIL_TO" ? to : mail.text || ""
+    name === "MAIL_TO" ? to : mail.text
   );
 
   if (template.includes(EMAIL_TEXT_PLACEHOLDER)) {
     return prompt;
   }
 
-  return `${prompt}\n\n收件人: ${to}\n邮件内容：\n<<<EMAIL_CONTENT_START>>>\n${mail.text || ""}\n<<<EMAIL_CONTENT_END>>>`;
+  return `${prompt}\n\n收件人: ${to}\n邮件内容：\n<<<EMAIL_CONTENT_START>>>\n${mail.text}\n<<<EMAIL_CONTENT_END>>>`;
 }
 
 // 收件人来自邮件头且会在提示词中出现多次，单独限长，避免绕过摘要输入上限。

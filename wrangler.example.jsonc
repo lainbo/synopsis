@@ -6,7 +6,8 @@
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": true },
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // 每天台北时间 12:00（UTC 04:00）为 Gmail 直收续期监听并同步一次；未启用直收时可以删除。
+  "triggers": { "crons": ["0 4 * * *"] },
   "vars": {
     // 通知二选一：telegram（默认，配套密钥 TG_BOT_TOKEN / TG_CHAT_ID / TG_WEBHOOK_SECRET）
     // 或 discord（配套密钥 DISCORD_BOT_TOKEN / DISCORD_USER_ID / DISCORD_PUBLIC_KEY）。
@@ -49,8 +50,6 @@
     // 共用可选项：以下注释中的值均为程序默认值，一般无需填写。
     // "GMAIL_USER_ID": "me",
     // "MAX_PARSE_BYTES": "10485760",
-    // "CRON_LOCK_TTL_SECONDS": "240",
-    // "NOTIFICATION_RETRY_LIMIT": "3",
     // SUMMARY_PROMPT 可覆盖内置中文提示词，详见配置文档。
     // ENVIRONMENT 仅用于健康检查展示；省略时为 development。
     "ENVIRONMENT": "production"
@@ -60,6 +59,13 @@
   // "send_email": [
   //   { "name": "EMAIL", "allowed_sender_addresses": ["backup@example.com"] }
   // ],
+
+  // 必填绑定：先执行 pnpm exec wrangler queues create synopsis-mail 创建队列。
+  // 每次处理一封邮件；失败后自动延迟重试，直到送达、达到次数上限或超过队列的保留时间。
+  "queues": {
+    "producers": [{ "binding": "MAIL_QUEUE", "queue": "synopsis-mail" }],
+    "consumers": [{ "queue": "synopsis-mail", "max_batch_size": 1, "max_retries": 100 }]
+  },
 
   // 必填绑定：替换创建 MAIL_KV 后得到的两个 ID。
   "kv_namespaces": [

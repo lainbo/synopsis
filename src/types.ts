@@ -1,5 +1,8 @@
+import type { Job } from "./jobs/queue";
+
 export interface Env {
   MAIL_KV: KVNamespace;
+  MAIL_QUEUE: Queue<Job>;
   EMAIL: SendEmail;
   GMAIL_CLIENT_ID: string;
   GMAIL_CLIENT_SECRET: string;
@@ -37,6 +40,4 @@ export interface Env {
   OPENROUTER_ZDR?: string;
   SUMMARY_PROMPT?: string;
   ENVIRONMENT?: string;
-  CRON_LOCK_TTL_SECONDS?: string;
-  NOTIFICATION_RETRY_LIMIT?: string;
 }
