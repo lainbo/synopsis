@@ -2,30 +2,47 @@ import type { MailRef } from "../../services/gmail-mail";
 import { MESSAGE_TRUNCATION_NOTICE, PRIVACY_ROUTE_NOTICE } from "../../services/summary-error-text";
 import { VERIFICATION_CODE_LINE_PATTERN } from "../../services/summary-prompt";
 import { truncateAtGraphemeBoundary } from "../../utils/text-limit";
-import { encodeButtonData, type MailAction } from "../button-data";
+import { encodeButtonData, SUMMARY_PENDING_LABEL, type MailAction } from "../button-data";
 
 const TELEGRAM_MESSAGE_LIMIT = 4096;
 const TELEGRAM_CALLBACK_DATA_BYTES = 64;
+
+interface CallbackButton {
+  text: string;
+  callback_data: string;
+  style?: "danger";
+}
+
+type TelegramButton = CallbackButton | { text: string; disabled: Record<string, never> };
+
+export interface TelegramKeyboard {
+  inline_keyboard: TelegramButton[][];
+}
 
 export interface TelegramMessageData {
   text: string;
   parse_mode: "HTML";
   link_preview_options: { is_disabled: true };
-  reply_markup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> };
+  reply_markup?: TelegramKeyboard;
 }
 
 export function buildSummaryMessage(text: string, ref?: MailRef): TelegramMessageData {
-  return buildMessage(text, ref && buildKeyboard(ref, "原文", "raw"));
+  return buildMessage(text, ref && buildKeyboard(ref, buildActionButton("原文", "raw", ref)));
 }
 
 export function buildOriginalMessage(text: string, ref: MailRef): TelegramMessageData {
-  return buildMessage(text, buildKeyboard(ref, "返回摘要", "sum"));
+  return buildMessage(text, buildOriginalKeyboard(ref));
 }
 
-function buildMessage(
-  text: string,
-  replyMarkup: TelegramMessageData["reply_markup"]
-): TelegramMessageData {
+export function buildOriginalKeyboard(ref: MailRef): TelegramKeyboard {
+  return buildKeyboard(ref, buildActionButton("返回摘要", "sum", ref));
+}
+
+export function buildSummaryPendingKeyboard(ref: MailRef): TelegramKeyboard {
+  return buildKeyboard(ref, { text: SUMMARY_PENDING_LABEL, disabled: {} });
+}
+
+function buildMessage(text: string, replyMarkup: TelegramKeyboard | undefined): TelegramMessageData {
   return {
     text: renderHtmlMessage(text),
     parse_mode: "HTML",
@@ -34,19 +51,16 @@ function buildMessage(
   };
 }
 
-function buildKeyboard(
-  ref: MailRef,
-  label: string,
-  action: MailAction
-): TelegramMessageData["reply_markup"] {
+function buildKeyboard(ref: MailRef, first: TelegramButton): TelegramKeyboard {
   return {
     inline_keyboard: [
-      [
-        { text: label, callback_data: buildCallbackData(action, ref) },
-        { text: "🗑 删邮件+消息", callback_data: buildCallbackData("del", ref) }
-      ]
+      [first, { ...buildActionButton("🗑 删邮件+消息", "del", ref), style: "danger" }]
     ]
   };
+}
+
+function buildActionButton(text: string, action: MailAction, ref: MailRef): CallbackButton {
+  return { text, callback_data: buildCallbackData(action, ref) };
 }
 
 function buildCallbackData(action: MailAction, ref: MailRef): string {

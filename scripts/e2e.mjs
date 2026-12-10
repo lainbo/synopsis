@@ -759,6 +759,55 @@ const scenarios = {
     check(results, result.status === 200 && t.upstream.count("telegram.editMessageText") === edits, "点击已过期时不执行操作，返回 200");
   },
 
+  "Telegram「返回摘要」：按钮显示生成中，直到摘要替换原文": async (results) => {
+    const routes = {};
+    const t = await setupTelegram({ routes });
+    await t.deliver();
+    const [, sentTrash] = t.buttons(t.upstream.of("telegram.sendMessage")[0]);
+    check(results, sentTrash.style === "danger", "「删邮件+消息」显示为红色");
+    const queuedBefore = t.queue.sent.length;
+    let queuedAtPending;
+    routes["telegram.editMessageReplyMarkup"] = () => {
+      queuedAtPending ??= t.queue.sent.length;
+    };
+    await t.click("sum:1:g1:me@example.test");
+    const [markup] = t.upstream.of("telegram.editMessageReplyMarkup");
+    const [pending, trash] = markup ? t.buttons(markup) : [];
+    check(
+      results,
+      pending?.text === "⏳ 摘要生成中…" && pending.disabled && !("callback_data" in pending),
+      "点击后按钮改为不可点击的生成中"
+    );
+    check(results, markup?.json.text === undefined && trash?.callback_data.startsWith("del:"), "只换按钮，删除按钮保留");
+    check(results, queuedAtPending === queuedBefore, "先换按钮再加入队列");
+    const edit = t.upstream.of("telegram.editMessageText").at(-1);
+    const [raw] = edit ? t.buttons(edit) : [];
+    check(results, t.upstream.count("ai") === 2 && edit?.json.text.includes("测试摘要"), "重新生成的摘要写回同一条消息");
+    check(results, raw?.text === "原文" && raw.callback_data.startsWith("raw:"), "同一次编辑恢复「原文」按钮");
+
+    t.queue.fail = true;
+    await t.click("sum:1:g1");
+    const [restored] = t.buttons(t.upstream.of("telegram.editMessageReplyMarkup").at(-1));
+    check(results, restored.text === "返回摘要" && restored.callback_data.startsWith("sum:"), "加入队列失败时恢复「返回摘要」按钮");
+    check(results, t.upstream.of("telegram.sendMessage").at(-1).json.text.includes("操作失败"), "告知操作失败");
+
+    t.queue.fail = false;
+    let pendingFails = true;
+    routes["telegram.editMessageReplyMarkup"] = () => {
+      if (!pendingFails) return undefined;
+      pendingFails = false;
+      return json({ ok: false }, 500);
+    };
+    const queued = t.queue.sent.length;
+    await t.click("sum:1:g1");
+    const [afterTimeout] = t.buttons(t.upstream.of("telegram.editMessageReplyMarkup").at(-1));
+    check(
+      results,
+      t.queue.sent.length === queued && afterTimeout.text === "返回摘要",
+      "换按钮失败时不生成摘要，并恢复「返回摘要」按钮"
+    );
+  },
+
   "Telegram 回调只接受本人私聊且带正确 secret 的请求": async (results) => {
     const t = await setupTelegram();
     await t.deliver();

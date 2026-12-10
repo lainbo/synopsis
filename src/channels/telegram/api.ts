@@ -1,6 +1,6 @@
 import { getRequiredEnv, getTelegramChatId } from "../../services/config";
 import type { Env } from "../../types";
-import type { TelegramMessageData } from "./message";
+import type { TelegramKeyboard, TelegramMessageData } from "./message";
 
 const TELEGRAM_TIMEOUT_MS = 10000;
 
@@ -25,11 +25,23 @@ export async function editTelegramMessage(
   messageId: string,
   data: TelegramMessageData
 ): Promise<void> {
+  await editMessage(env, "editMessageText", messageId, data);
+}
+
+export async function editTelegramKeyboard(
+  env: Env,
+  messageId: string,
+  keyboard: TelegramKeyboard
+): Promise<void> {
+  await editMessage(env, "editMessageReplyMarkup", messageId, { reply_markup: keyboard });
+}
+
+async function editMessage(env: Env, method: string, messageId: string, body: object): Promise<void> {
   try {
-    await postTelegram(env, "editMessageText", {
+    await postTelegram(env, method, {
       chat_id: getTelegramChatId(env),
       message_id: Number(messageId),
-      ...data
+      ...body
     });
   } catch (error) {
     // 消息已被删除，或已经是这个内容。

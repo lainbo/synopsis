@@ -11,10 +11,16 @@ import { decodeButtonData, type MailAction } from "../button-data";
 import {
   answerTelegramCallback,
   deleteTelegramMessage,
+  editTelegramKeyboard,
   editTelegramMessage,
   sendTelegramMessage
 } from "./api";
-import { buildOriginalMessage, buildSummaryMessage } from "./message";
+import {
+  buildOriginalKeyboard,
+  buildOriginalMessage,
+  buildSummaryMessage,
+  buildSummaryPendingKeyboard
+} from "./message";
 
 type AppContext = Context<{ Bindings: Env }>;
 
@@ -106,12 +112,22 @@ const actions: Record<MailAction, (env: Env, click: Click) => Promise<void>> = {
     await editTelegramMessage(env, messageId, buildOriginalMessage(buildOriginalEmailText(email), ref));
   },
 
+  // 先把按钮换成生成中再入队：反过来时，摘要可能先写回消息，又被生成中的按钮覆盖。
+  // 任何一步失败都恢复按钮，换按钮超时也可能已经生效。
   async sum(env, { ref, messageId }) {
-    await enqueue(env, {
-      type: "mail",
-      ref,
-      replace: { channel: "telegram", chatId: getTelegramChatId(env), messageId }
-    });
+    try {
+      await editTelegramKeyboard(env, messageId, buildSummaryPendingKeyboard(ref));
+      await enqueue(env, {
+        type: "mail",
+        ref,
+        replace: { channel: "telegram", chatId: getTelegramChatId(env), messageId }
+      });
+    } catch (error) {
+      await editTelegramKeyboard(env, messageId, buildOriginalKeyboard(ref)).catch((restoreError) => {
+        logError("telegram_keyboard_restore_failed", restoreError, { messageId });
+      });
+      throw error;
+    }
   },
 
   async del(env, { ref, messageId }) {

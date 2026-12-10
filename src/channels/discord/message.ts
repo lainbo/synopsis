@@ -2,7 +2,7 @@ import type { MailRef } from "../../services/gmail-mail";
 import { MESSAGE_TRUNCATION_NOTICE, PRIVACY_ROUTE_NOTICE } from "../../services/summary-error-text";
 import { VERIFICATION_CODE_LINE_PATTERN } from "../../services/summary-prompt";
 import { truncateAtGraphemeBoundary } from "../../utils/text-limit";
-import { encodeButtonData, type MailAction } from "../button-data";
+import { encodeButtonData, SUMMARY_PENDING_LABEL, type MailAction } from "../button-data";
 
 const DISCORD_EMBED_DESCRIPTION_LIMIT = 4096;
 const DISCORD_CUSTOM_ID_LIMIT = 100;
@@ -37,7 +37,7 @@ export function buildOriginalMessage(text: string, ref: MailRef): DiscordMessage
 }
 
 export function buildSummaryPendingButtons(ref: MailRef): DiscordActionRow {
-  return buildButtons(ref, "⏳ 摘要生成中…", "sum", true);
+  return buildButtons(ref, SUMMARY_PENDING_LABEL, "sum", true);
 }
 
 // 正文放进 embed 卡片，与机器人名字区分开。

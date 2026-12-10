@@ -111,9 +111,10 @@ curl http://localhost:8787/health
 | `Gmail 直收监听续期失败（账号 N）` | 每天的定时任务为账号 N 建立监听时失败，次日再试；该账号现有监听到期前仍会推送，到期后只能由每天台北时间 12:00 的同步读取直收邮件，其他账号不受影响 | 按告警原因检查告警中列出的该账号 refresh token 授权、标签变量是否设置并与 Gmail 标签名称一致（`gmail_direct_label_not_found`、缺少变量时的配置错误）、Pub/Sub 主题是否存在并授权 `gmail-api-push@system.gserviceaccount.com` 发布；改好后可以 [手动建立监听](../gmail-direct-setup.md#建立监听) |
 | `Gmail 直收同步位置已过期（账号 N）` | 账号 N 的 `history.list` 返回 404，同步位置已从当前位置重置 | 在该 Gmail 中查看此前未通知的直收邮件；同步位置每天更新，出现时检查每日同步是否连续多日失败 |
 | `gmail_direct_push_unmatched` 日志 | 推送体无法解析，或其中的邮箱地址与所有账号监听记录的地址都不一致，推送入口返回 404 | 刚部署或刚添加账号时，[手动建立监听](../gmail-direct-setup.md#建立监听)；持续出现时检查该邮箱是否已停用直收、对应 refresh token 是否仍在、续期是否失败 |
-| 点按钮后提示“操作失败（原因）” | 原文读取或移入垃圾箱失败，消息和按钮保持原样 | 再点一次；持续出现时按原因检查对应账号的 Gmail 授权和 API 状态 |
+| 点按钮后提示“操作失败（原因）” | 原文读取、移入垃圾箱失败，或「返回摘要」换按钮、加入队列失败，消息和按钮保持原样 | 再点一次；持续出现时按原因检查对应账号的 Gmail 授权和 API 状态，或检查 Telegram 状态、在 Cloudflare 控制台查看队列状态 |
 | 点按钮后提示“操作不可用或已过期” | 按钮来自不再支持的旧版本消息，或点击者不是本人 | 到 Gmail 中处理该邮件 |
 | `telegram_callback_answer_failed` 日志 | 回调应答失败，这次点击没有执行，消息保持原样。`telegram_http_400` 通常表示点击已过期，例如 Telegram 断连恢复后才送达的积压点击 | 重新点按钮；持续出现时检查 `getWebhookInfo` 的 `last_synchronization_error_date`、Telegram 状态和 Bot token |
+| `telegram_keyboard_restore_failed` 日志 | 点「返回摘要」后换按钮或加入队列失败，按钮也没能恢复，可能停在「⏳ 摘要生成中…」 | 这条消息不能再重新生成摘要，到 Gmail 中查看邮件；同时检查 Telegram 和队列状态 |
 | `telegram_delete_failed` / `discord_delete_failed` 日志 | 邮件已移入垃圾箱，消息没能删除。Telegram 改写消息说明结果，Discord 补发只有本人可见的提示 | 手动删除消息 |
 | `discord_late_reply_failed` 日志 | 按钮操作超过 2 秒，先行应答后没能把结果写回消息 | 再点一次按钮，并检查 Discord 状态 |
 
