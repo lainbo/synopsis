@@ -10,7 +10,7 @@ const TELEGRAM_CALLBACK_DATA_BYTES = 64;
 interface CallbackButton {
   text: string;
   callback_data: string;
-  style?: "danger";
+  style?: "primary";
 }
 
 type TelegramButton = CallbackButton | { text: string; disabled: Record<string, never> };
@@ -54,7 +54,7 @@ function buildMessage(text: string, replyMarkup: TelegramKeyboard | undefined): 
 function buildKeyboard(ref: MailRef, first: TelegramButton): TelegramKeyboard {
   return {
     inline_keyboard: [
-      [first, { ...buildActionButton("🗑 删邮件+消息", "del", ref), style: "danger" }]
+      [first, { ...buildActionButton("🗑 删邮件+消息", "del", ref), style: "primary" }]
     ]
   };
 }

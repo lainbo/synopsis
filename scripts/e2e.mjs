@@ -764,7 +764,7 @@ const scenarios = {
     const t = await setupTelegram({ routes });
     await t.deliver();
     const [, sentTrash] = t.buttons(t.upstream.of("telegram.sendMessage")[0]);
-    check(results, sentTrash.style === "danger", "「删邮件+消息」显示为红色");
+    check(results, sentTrash.style === "primary", "「删邮件+消息」显示为蓝色");
     const queuedBefore = t.queue.sent.length;
     let queuedAtPending;
     routes["telegram.editMessageReplyMarkup"] = () => {
