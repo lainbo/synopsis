@@ -54,7 +54,7 @@ function buildMessage(text: string, replyMarkup: TelegramKeyboard | undefined): 
 function buildKeyboard(ref: MailRef, first: TelegramButton): TelegramKeyboard {
   return {
     inline_keyboard: [
-      [first, { ...buildActionButton("🗑 删邮件+消息", "del", ref), style: "primary" }]
+      [first, { ...buildActionButton("删邮件+消息", "del", ref), style: "primary" }]
     ]
   };
 }

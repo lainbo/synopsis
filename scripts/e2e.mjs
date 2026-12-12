@@ -722,7 +722,7 @@ const scenarios = {
     await t.click(raw.callback_data);
     check(results, edits()[0]?.json.text.includes("这是一封测试邮件"), "点「原文」从 Gmail 读出正文");
     const [back, trash] = t.buttons(edits()[0]);
-    check(results, back.text === "返回摘要" && trash.text === "🗑 删邮件+消息", "原文视图显示「返回摘要」和「删邮件+消息」");
+    check(results, back.text === "返回摘要" && trash.text === "删邮件+消息", "原文视图显示「返回摘要」和「删邮件+消息」");
     await t.click(back.callback_data);
     check(results, t.upstream.count("ai") === 2, "点「返回摘要」重新请求 AI");
     check(results, edits()[1]?.json.text.includes("测试摘要"), "重新生成的摘要写回同一条消息");
