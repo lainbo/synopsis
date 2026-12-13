@@ -3,7 +3,9 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: monthly
+      interval: cron
+      cronjob: "0 9 1,15 * *"
+      timezone: Asia/Taipei
     groups:
       dependencies:
         patterns: ["*"]
