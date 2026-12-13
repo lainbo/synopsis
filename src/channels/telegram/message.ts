@@ -13,7 +13,13 @@ interface CallbackButton {
   style?: "primary";
 }
 
-type TelegramButton = CallbackButton | { text: string; disabled: Record<string, never> };
+interface DisabledButton {
+  text: string;
+  disabled: Record<string, never>;
+  style?: "danger";
+}
+
+type TelegramButton = CallbackButton | DisabledButton;
 
 export interface TelegramKeyboard {
   inline_keyboard: TelegramButton[][];
@@ -27,11 +33,15 @@ export interface TelegramMessageData {
 }
 
 export function buildSummaryMessage(text: string, ref?: MailRef): TelegramMessageData {
-  return buildMessage(text, ref && buildKeyboard(ref, buildActionButton("原文", "raw", ref)));
+  return buildMessage(text, ref && buildSummaryKeyboard(ref));
 }
 
 export function buildOriginalMessage(text: string, ref: MailRef): TelegramMessageData {
   return buildMessage(text, buildOriginalKeyboard(ref));
+}
+
+export function buildSummaryKeyboard(ref: MailRef): TelegramKeyboard {
+  return buildKeyboard(ref, buildActionButton("原文", "raw", ref));
 }
 
 export function buildOriginalKeyboard(ref: MailRef): TelegramKeyboard {
@@ -40,6 +50,16 @@ export function buildOriginalKeyboard(ref: MailRef): TelegramKeyboard {
 
 export function buildSummaryPendingKeyboard(ref: MailRef): TelegramKeyboard {
   return buildKeyboard(ref, { text: SUMMARY_PENDING_LABEL, disabled: {} });
+}
+
+// 每行最后一个是删除按钮，其余按钮保持可用。
+export function buildDeletingKeyboard({ inline_keyboard: rows }: TelegramKeyboard): TelegramKeyboard {
+  return {
+    inline_keyboard: rows.map((row) => [
+      ...row.slice(0, -1),
+      { text: "🗑️删除中…", disabled: {}, style: "danger" }
+    ])
+  };
 }
 
 function buildMessage(text: string, replyMarkup: TelegramKeyboard | undefined): TelegramMessageData {

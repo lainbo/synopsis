@@ -323,14 +323,14 @@ async function setupTelegram(options) {
     ...t,
     post,
     buttons: (call) => call.json.reply_markup?.inline_keyboard[0] ?? [],
-    click: (data, { chatId = 42, fromId = 42, type = "private", secret } = {}) =>
+    click: (data, { chatId = 42, fromId = 42, type = "private", secret, keyboard } = {}) =>
       post(
         {
           callback_query: {
             id: "cb-1",
             data,
             from: { id: fromId },
-            message: { message_id: 1001, chat: { id: chatId, type } }
+            message: { message_id: 1001, chat: { id: chatId, type }, reply_markup: keyboard }
           }
         },
         secret
@@ -805,6 +805,63 @@ const scenarios = {
       results,
       t.queue.sent.length === queued && afterTimeout.text === "返回摘要",
       "换按钮失败时不生成摘要，并恢复「返回摘要」按钮"
+    );
+  },
+
+  "Telegram「删邮件+消息」：按钮显示删除中，失败时恢复": async (results) => {
+    const routes = {};
+    const t = await setupTelegram({ routes });
+    await t.deliver();
+    const markups = () => t.upstream.of("telegram.editMessageReplyMarkup");
+    const summary = t.upstream.of("telegram.sendMessage")[0].json.reply_markup;
+
+    routes["gmail.api"] = () => json({ error: { status: "UNAVAILABLE" } }, 503);
+    await t.click("del:1:g1", { keyboard: summary });
+    const [first, deleting] = t.buttons(markups()[0]);
+    check(
+      results,
+      deleting?.text === "🗑️删除中…" && deleting.style === "danger" && deleting.disabled && !("callback_data" in deleting),
+      "点击后删除按钮改为红色、不可点击的删除中"
+    );
+    check(results, first?.callback_data?.startsWith("raw:"), "「原文」按钮保留");
+    const trashTried = t.upstream.calls.findLastIndex((call) => call.kind === "gmail.api");
+    check(results, t.upstream.calls.indexOf(markups()[0]) < trashTried, "先换按钮再操作 Gmail");
+
+    const restored = () => t.buttons(markups().at(-1));
+    const isRestored = (action) =>
+      restored()[0].callback_data?.startsWith(`${action}:`) &&
+      restored()[1].text === "删邮件+消息" &&
+      restored()[1].style === "primary" &&
+      restored()[1].callback_data.startsWith("del:");
+    check(results, markups().length === 2 && isRestored("raw"), "摘要视图删除失败时恢复「原文」和删除按钮");
+
+    delete routes["gmail.api"];
+    await t.click("raw:1:g1");
+    const original = t.upstream.of("telegram.editMessageText").at(-1).json.reply_markup;
+    await t.click("sum:1:g1");
+    const pending = markups().at(-1).json.reply_markup;
+    routes["gmail.api"] = () => json({ error: { status: "UNAVAILABLE" } }, 503);
+    for (const [label, keyboard] of [["原文视图", original], ["摘要生成期间", pending], ["回调不带按钮", undefined]]) {
+      const before = markups().length;
+      await t.click("del:1:g1", { keyboard });
+      check(results, markups().length === before + 2 && isRestored("sum"), `${label}删除失败时恢复「返回摘要」和删除按钮`);
+    }
+    delete routes["gmail.api"];
+
+    routes["telegram.deleteMessage"] = () => json({ ok: false }, 500);
+    routes["telegram.editMessageText"] = () => json({ ok: false }, 500);
+    await t.click("del:1:g1", { keyboard: summary });
+    check(results, isRestored("raw"), "消息删不掉也改写不了时恢复按钮");
+    delete routes["telegram.deleteMessage"];
+    delete routes["telegram.editMessageText"];
+
+    const other = await setupTelegram({ routes: { "telegram.editMessageReplyMarkup": () => json({ ok: false }, 500) } });
+    await other.deliver();
+    await other.click("del:1:g1", { keyboard: summary });
+    check(
+      results,
+      other.upstream.gmail.messages.get("g1").labelIds.includes("TRASH") && other.upstream.count("telegram.deleteMessage") === 1,
+      "换按钮失败时照常删除邮件和消息"
     );
   },
 
