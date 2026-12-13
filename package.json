@@ -16,7 +16,7 @@
     "check:repo": "node scripts/check-repo.mjs"
   },
   "dependencies": {
-    "hono": "4.13.8",
+    "hono": "4.13.16",
     "html-to-text": "10.0.1",
     "postal-mime": "2.7.5"
   },
