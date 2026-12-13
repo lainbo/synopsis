@@ -1,6 +1,6 @@
 # 贡献指南
 
-使用 Node.js 22+ 和 `package.json` 指定的 pnpm。先阅读根目录 `AGENTS.md`，涉及备份、重试或去重时阅读 [维护指南](docs/ai-maintenance/maintenance-guide.md) 和 [设计依据与可靠性边界](docs/ai-maintenance/design-decisions.md)。
+使用 Node.js 22.23+、24.22+ 或 26.12+，以及 `package.json` 指定的 pnpm。先阅读根目录 `AGENTS.md`，涉及备份、重试或去重时阅读 [维护指南](docs/ai-maintenance/maintenance-guide.md) 和 [设计依据与可靠性边界](docs/ai-maintenance/design-decisions.md)。
 
 ```bash
 pnpm install --frozen-lockfile

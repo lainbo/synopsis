@@ -1,8 +1,10 @@
 .ace-tool/
 .claude/settings.local.json
 node_modules/
+.cloudflare/
 .wrangler/
 dist/
+cloudflare.config.ts
 wrangler.jsonc
 wrangler.local.*
 .dev.vars*

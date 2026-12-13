@@ -2,12 +2,12 @@
 // KV、队列、发信绑定和 Gmail、Telegram、Discord、AI 接口由本脚本模拟，记录每次外部调用并断言可靠性约束。
 // 结果写入 dist/e2e-report.json：同一份构建产物重复运行得到相同内容。
 import { createHash, webcrypto } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { serialize } from "node:v8";
 
-const bundlePath = resolve(process.argv[2] ?? "dist/index.js");
+const bundlePath = resolve(process.argv[2] ?? ".cloudflare/output/v1/workers/default/bundle/index.js");
 const reportPath = resolve(process.argv[3] ?? "dist/e2e-report.json");
 const bundleUrl = pathToFileURL(bundlePath).href;
 const QUEUE_MESSAGE_LIMIT = 128000;
@@ -1165,6 +1165,7 @@ for (const [name, scenario] of Object.entries(scenarios)) {
   for (const result of results.filter((item) => !item.ok)) print(`    ✗ ${result.message}`);
   if (!ok && process.env.E2E_VERBOSE) for (const line of logs) print(`    | ${line}`);
 }
+await mkdir(dirname(reportPath), { recursive: true });
 await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
 const failed = report.scenarios.filter((scenario) => !scenario.ok).length;
 print(`${report.scenarios.length - failed}/${report.scenarios.length} 个场景通过，报告：${reportPath}`);

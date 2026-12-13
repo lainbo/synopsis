@@ -10,7 +10,7 @@
 2. 使用自己的账号打开 Bot 私聊，发送 `/start`。Bot 无法主动向从未联系过它的用户发起私聊。
 3. 首次设置且尚未注册 webhook 时，可通过 Bot API `getUpdates` 读取这条 `/start` 的 `message.chat.id`。只保留这一正整数，作为 `TG_CHAT_ID`；本人私聊下它应与 `message.from.id` 相同。已经有 webhook 时保留已有 ID，不要为查 ID 删除运行中的 webhook。
 4. 随机生成 `TG_WEBHOOK_SECRET`，使用字母、数字、`_`、`-`，并写入同名 Cloudflare Secret。
-5. 使用 `pnpm exec wrangler secret put` 保存 `TG_BOT_TOKEN` 和 `TG_CHAT_ID`。本地运行时另行填写 `.dev.vars`。
+5. 使用 `pnpm exec cf workers secrets update 变量名 --type secret_text` 保存 `TG_BOT_TOKEN` 和 `TG_CHAT_ID`。本地运行时另行填写 `.dev.vars`。
 
 以下命令仅用于自己的首次设置。先将 Bot token 填入私有 `.dev.vars`，命令不会输出 token 或完整更新：
 

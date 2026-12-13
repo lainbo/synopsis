@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --persist-to .wrangler/state",
-    "deploy": "node scripts/verify-summary-config.mjs && pnpm typecheck && wrangler deploy",
+    "dev": "cf dev",
+    "deploy": "node scripts/verify-summary-config.mjs && pnpm typecheck && cf deploy",
     "typecheck": "tsc --noEmit",
     "verify:config": "node scripts/verify-summary-config.mjs",
-    "build": "wrangler deploy --dry-run --config wrangler.example.jsonc --outdir dist",
+    "build": "vite build --mode example",
     "test:e2e": "pnpm build && node scripts/e2e.mjs",
     "hooks:enable": "git config --local core.hooksPath .githooks && git config --local synopsis.autoDeploy true",
     "hooks:disable": "git config --local synopsis.autoDeploy false",
@@ -21,15 +21,16 @@
     "postal-mime": "4.2.1"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.3",
     "@cloudflare/workers-types": "5.20261208.1",
     "@types/html-to-text": "9.0.4",
-    "jsonc-parser": "3.3.1",
+    "cf": "1.1.0",
     "typescript": "7.0.2",
-    "wrangler": "4.173.0"
+    "vite": "8.4.2"
   },
   "license": "MIT",
   "engines": {
-    "node": ">=22.0.0"
+    "node": "^22.23.0 || ^24.22.0 || ^26.12.0"
   },
   "packageManager": "pnpm@12.4.2"
 }

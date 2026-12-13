@@ -2,7 +2,7 @@
 
 项目只允许本人和 Bot 的私信（Direct Message）。交互请求同时检查 Ed25519 公钥签名、私信上下文（非服务器频道）和本人用户 ID。服务器频道和其他用户不能查看邮件或执行删除。
 
-通知渠道采用二选一模式：在 `wrangler.jsonc` 的 `vars` 中设置 `"NOTIFICATION_PROVIDER": "discord"` 后，所有摘要和告警都发到 Discord 私信，无需填写 [Telegram](telegram-setup.md) 配置。从 Telegram 切换过来时保留 Telegram Secrets，旧消息上的按钮照常可用，也方便日后切换回去。
+通知渠道采用二选一模式：在 `cloudflare.config.ts` 的 `env` 中设置 `NOTIFICATION_PROVIDER: bindings.text("discord")` 后，所有摘要和告警都发到 Discord 私信，无需填写 [Telegram](telegram-setup.md) 配置。从 Telegram 切换过来时保留 Telegram Secrets，旧消息上的按钮照常可用，也方便日后切换回去。
 
 ## 应用、Bot 与共同服务器
 
@@ -16,7 +16,7 @@ Discord 不允许 Bot 向没有任何共同服务器的用户主动发起私信�
    确认该服务器的隐私设置中保持开启「允许来自服务器成员的私信」。
 5. 授权加入后，可在 **Installation（安装）** 页面将安装链接改为 **None**，并在 **Bot（机器人）** 页面关闭 **Public Bot（公共机器人）**，避免其他人安装你的私人 Bot。
 6. 获取本人的正整数 Discord 用户 ID 作为 `DISCORD_USER_ID`：可在 Discord 设置开启「开发者模式」后右键自己头像复制用户 ID，或通过下方命令直接从应用所有者信息读取。
-7. 使用 `pnpm exec wrangler secret put` 保存 `DISCORD_BOT_TOKEN`、`DISCORD_USER_ID` 和 `DISCORD_PUBLIC_KEY`。本地运行时另行填写 `.dev.vars`。
+7. 使用 `pnpm exec cf workers secrets update 变量名 --type secret_text` 保存 `DISCORD_BOT_TOKEN`、`DISCORD_USER_ID` 和 `DISCORD_PUBLIC_KEY`。本地运行时另行填写 `.dev.vars`。
 
 以下命令仅用于首次设置读取应用所有者的用户 ID。先将 `DISCORD_BOT_TOKEN` 填入私有 `.dev.vars`，命令不会输出 token：
 

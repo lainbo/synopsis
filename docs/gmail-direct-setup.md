@@ -72,19 +72,17 @@ gcloud pubsub subscriptions create YOUR_SUBSCRIPTION --project YOUR_GCP_PROJECT_
 
 ## 3. 配置 Worker
 
-在本机 `wrangler.jsonc` 的 `vars` 中加入：
+在本机 `cloudflare.config.ts` 的 `env` 中加入：
 
-```json
-{
-  "GMAIL_DIRECT_TOPIC": "projects/YOUR_GCP_PROJECT_ID/topics/YOUR_TOPIC",
-  "GMAIL_DIRECT_LABEL": "YOUR_GMAIL_LABEL"
-}
+```ts
+GMAIL_DIRECT_TOPIC: bindings.text("projects/YOUR_GCP_PROJECT_ID/topics/YOUR_TOPIC"),
+GMAIL_DIRECT_LABEL: bindings.text("YOUR_GMAIL_LABEL"),
 ```
 
 在同一个终端写入第 2 步生成的推送 token：
 
 ```bash
-printf %s "$GMAIL_DIRECT_PUSH_SECRET" | pnpm exec wrangler secret put GMAIL_DIRECT_PUSH_SECRET
+printf %s "$GMAIL_DIRECT_PUSH_SECRET" | pnpm exec cf workers secrets update GMAIL_DIRECT_PUSH_SECRET --type secret_text
 ```
 
 确认 `triggers` 中的定时任务为 `0 4 * * *`（台北时间 12:00），然后执行 `pnpm run deploy`。
@@ -109,7 +107,7 @@ JS
 
 账号按编号区分。账号 1 使用不带编号的变量，第 2 个起在变量名后加 `_编号`：
 
-| 账号 | refresh token（Secret） | 过滤器标签名称（`vars`） |
+| 账号 | refresh token（Secret） | 过滤器标签名称（`env`） |
 |---|---|---|
 | 1 | `GMAIL_REFRESH_TOKEN` | `GMAIL_DIRECT_LABEL` |
 | 2 | `GMAIL_REFRESH_TOKEN_2` | `GMAIL_DIRECT_LABEL_2` |
@@ -152,14 +150,12 @@ https://www.googleapis.com/auth/gmail.modify
 
 ### 第 4 步：填写配置并部署
 
-先在本机 `wrangler.jsonc` 的 `vars` 中加入第二个账号的标签名称，保留原有的 `GMAIL_DIRECT_TOPIC` 和 `GMAIL_DIRECT_LABEL`：
+先在本机 `cloudflare.config.ts` 的 `env` 中加入第二个账号的标签名称，保留原有的 `GMAIL_DIRECT_TOPIC` 和 `GMAIL_DIRECT_LABEL`：
 
-```json
-{
-  "GMAIL_DIRECT_TOPIC": "projects/YOUR_GCP_PROJECT_ID/topics/YOUR_TOPIC",
-  "GMAIL_DIRECT_LABEL": "YOUR_GMAIL_LABEL",
-  "GMAIL_DIRECT_LABEL_2": "SECOND_GMAIL_LABEL"
-}
+```ts
+GMAIL_DIRECT_TOPIC: bindings.text("projects/YOUR_GCP_PROJECT_ID/topics/YOUR_TOPIC"),
+GMAIL_DIRECT_LABEL: bindings.text("YOUR_GMAIL_LABEL"),
+GMAIL_DIRECT_LABEL_2: bindings.text("SECOND_GMAIL_LABEL"),
 ```
 
 执行部署：
@@ -171,14 +167,14 @@ pnpm run deploy
 部署完成后写入 refresh token。命令会提示输入值，粘贴第 3 步复制的 `refresh_token` 后回车；写入后 Cloudflare 立即生成新版本，不需要再次部署：
 
 ```bash
-pnpm exec wrangler secret put GMAIL_REFRESH_TOKEN_2
+pnpm exec cf workers secrets update GMAIL_REFRESH_TOKEN_2 --type secret_text
 ```
 
-按这个顺序操作，账号 2 被发现时标签名称已经就绪。先写入 refresh token、后加标签时，定时任务会发出账号 2 的续期失败告警，补上标签并部署后恢复。本地 `wrangler dev` 也要监听账号 2 时，在 `.dev.vars` 中加入 `GMAIL_REFRESH_TOKEN_2`。
+按这个顺序操作，账号 2 被发现时标签名称已经就绪。先写入 refresh token、后加标签时，定时任务会发出账号 2 的续期失败告警，补上标签并部署后恢复。本地 `pnpm dev` 也要监听账号 2 时，在 `.dev.vars` 中加入 `GMAIL_REFRESH_TOKEN_2`。
 
 ### 第 5 步：验证
 
-1. [手动建立监听](#建立监听)。可用 `pnpm exec wrangler tail` 查看，出现带 `"account":"2"` 的 `gmail_direct_watch_renewed` 日志即为成功。
+1. [手动建立监听](#建立监听)。可用 `pnpm exec cf observability tail --worker <Worker 名称>` 查看，出现带 `"account":"2"` 的 `gmail_direct_watch_renewed` 日志即为成功。
 2. 如果收到「Gmail 直收监听续期失败（账号 2）」，按告警中的原因检查 `GMAIL_REFRESH_TOKEN_2`、`GMAIL_DIRECT_LABEL_2` 和过滤器标签名称是否一致。
 3. 用其他邮箱向 `SECOND_GMAIL_ADDRESS` 发一封测试邮件，确认它带有过滤器标签，所选渠道收到摘要；「删邮件+消息」会把第二个 Gmail 中的这封原件移入垃圾箱。
 
@@ -193,9 +189,9 @@ pnpm exec wrangler secret put GMAIL_REFRESH_TOKEN_2
 
 ## 停用
 
-整体停用：先删除 Pub/Sub 订阅和主题，再从 `vars` 中删除 `GMAIL_DIRECT_TOPIC` 并重新部署。之后推送入口返回 404，定时任务不再续期，现有监听最多 7 天后自然失效。只改配置不删订阅时，监听失效前的推送会收到 404 并按订阅设置重投。Gmail 过滤器可以保留或删除。
+整体停用：先删除 Pub/Sub 订阅和主题，再从 `env` 中删除 `GMAIL_DIRECT_TOPIC` 并重新部署。之后推送入口返回 404，定时任务不再续期，现有监听最多 7 天后自然失效。只改配置不删订阅时，监听失效前的推送会收到 404 并按订阅设置重投。Gmail 过滤器可以保留或删除。
 
-只停用账号 2 及以后的某个账号：执行 `pnpm exec wrangler secret delete GMAIL_REFRESH_TOKEN_编号`，再从 `vars` 中删除对应的 `GMAIL_DIRECT_LABEL_编号` 并重新部署。该账号现有监听到期前的推送会收到 404，最多 7 天后不再推送。账号 1 的 refresh token 同时用于主备份，不能用这种方式单独停用。
+只停用账号 2 及以后的某个账号：执行 `pnpm exec cf workers secrets delete GMAIL_REFRESH_TOKEN_编号`，再从 `env` 中删除对应的 `GMAIL_DIRECT_LABEL_编号` 并重新部署。该账号现有监听到期前的推送会收到 404，最多 7 天后不再推送。账号 1 的 refresh token 同时用于主备份，不能用这种方式单独停用。
 
 ## 限制
 

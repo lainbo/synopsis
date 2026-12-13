@@ -1,8 +1,8 @@
 # 复制为 .dev.vars 后填写；仅供本地开发，不会自动上传到生产。
-# 生产配置：pnpm exec wrangler secret put 变量名
-# 模式、模型和可选参数放在 wrangler.jsonc 的 vars 中，见 wrangler.example.jsonc。
+# 生产配置：pnpm exec cf workers secrets update 变量名 --type secret_text
+# 模式、模型和可选参数放在 cloudflare.config.ts 的 env 中，见 cloudflare.config.example.ts。
 
-# 1. 基础必填：Gmail 原件备份 + 通知渠道二选一（由 vars 中的 NOTIFICATION_PROVIDER 选择 telegram 或 discord）。
+# 1. 基础必填：Gmail 原件备份 + 通知渠道二选一（由 cloudflare.config.ts 中的 NOTIFICATION_PROVIDER 选择 telegram 或 discord）。
 # Gmail 授权步骤：docs/gmail-oauth-setup.md
 GMAIL_CLIENT_ID=""
 GMAIL_CLIENT_SECRET=""
@@ -27,13 +27,13 @@ TG_WEBHOOK_SECRET=""
 # OPENROUTER_API_KEY=""
 # Gemini：SUMMARY_PROVIDER=gemini，必须填写 GEMINI_MODEL。
 # GEMINI_API_KEY=""
-# 三家的 *_BASE_URL 均可省略，默认使用各自官方地址；自定义地址填在 vars 中。
+# 三家的 *_BASE_URL 均可省略，默认使用各自官方地址；自定义地址填在 cloudflare.config.ts 中。
 
 # 3. 邮件兜底：可选，正式收信建议配置 Cloudflare Email Sending。
 # 未配置可正常使用 Gmail 主备份，但 Gmail 失败时没有兜底能力。
-# 启用时还需在 wrangler.jsonc 中启用 send_email 绑定。
+# 启用时还需在 cloudflare.config.ts 中启用 EMAIL 绑定。
 # BACKUP_EMAIL_TO：能独立收信、不会路由回本 Worker 的地址。
-# CF_EMAIL_FROM：必须与 allowed_sender_addresses 中的已验证发件地址一致。
+# CF_EMAIL_FROM：必须与 allowedSenderAddresses 中的已验证发件地址一致。
 # BACKUP_EMAIL_TO=""
 # CF_EMAIL_FROM=""
 

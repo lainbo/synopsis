@@ -23,11 +23,11 @@ for (const path of files) {
 
 const envBody = read("src/types.ts").match(/export interface Env \{([\s\S]*?)\n\}/)[1];
 const envKeys = [...envBody.matchAll(/^\s*([A-Z][A-Z0-9_]*)\??:/gm)].map((match) => match[1]);
-const templates = `${read("wrangler.example.jsonc")}\n${read(".dev.vars.example")}`;
+const templates = `${read("cloudflare.config.example.ts")}\n${read(".dev.vars.example")}`;
 const docs = files.filter((path) => path.endsWith(".md")).map(read).join("\n");
 for (const key of envKeys) {
   const pattern = new RegExp(`\\b${key}\\b`);
-  if (!pattern.test(templates)) failures.push(`src/types.ts：${key} 未出现在 wrangler.example.jsonc 或 .dev.vars.example`);
+  if (!pattern.test(templates)) failures.push(`src/types.ts：${key} 未出现在 cloudflare.config.example.ts 或 .dev.vars.example`);
   if (!pattern.test(docs)) failures.push(`src/types.ts：${key} 未写入任何 Markdown 文档`);
 }
 

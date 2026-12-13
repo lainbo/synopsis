@@ -15,18 +15,19 @@
 
 ## 文件分工
 
-- `wrangler.example.jsonc`：公开模板，AI 模式按供应商分组，可选参数和发信兜底绑定以注释提供。
-- `wrangler.jsonc`：本机私有配置，被 Git 忽略；保存 Worker 名称、KV ID、队列和发信绑定，`vars` 保存模式、模型、基础地址及可选参数。不要在其中填写 API key。
+- `cloudflare.config.example.ts`：公开模板，AI 模式按供应商分组，可选参数和发信兜底绑定以注释提供。
+- `cloudflare.config.ts`：本机私有配置，被 Git 忽略；保存 Worker 名称和触发器，`env` 保存 KV、队列和发信绑定，以及模式、模型、基础地址和可选参数。普通变量写成 `变量名: bindings.text("值")`。不要在其中填写 API key。
+- `vite.config.ts`：构建配置。`pnpm build` 使用 `example` 模式，按公开模板构建；`cf dev` 和 `cf deploy` 使用本机私有配置。
 - `.dev.vars.example`：公开的本地密钥模板；复制为被忽略的 `.dev.vars` 后，填写基础必填组，只取消所选 AI 密钥及所需兜底配置的注释。
-- Cloudflare Secrets：生产密钥，使用 `pnpm exec wrangler secret put 名称` 交互写入。
+- Cloudflare Secrets：生产密钥，使用 `pnpm exec cf workers secrets update 名称 --type secret_text` 交互写入。
 
-下文的账号信息、API key、webhook 密钥和兜底邮箱地址，本地放 `.dev.vars`，生产用 Secret 保存。其他变量放在 `wrangler.jsonc` 的 `vars` 中，绑定放在对应的顶层配置项中。`.dev.vars` 不会自动成为生产 Secrets。
+下文的账号信息、API key、webhook 密钥和兜底邮箱地址，本地放 `.dev.vars`，生产用 Secret 保存。其他变量和绑定放在 `cloudflare.config.ts` 的 `env` 中。`.dev.vars` 不会自动成为生产 Secrets。
 
 维护中可按任务需要读取、使用真实配置；日志、文档、提交和回复只保留脱敏结果。不要把凭据放进 URL、命令行参数或公开示例。私有配置需自行安全备份。
 
 ## 基础必填与通知二选一
 
-**新通知只发往一个渠道。** `NOTIFICATION_PROVIDER` 在 `wrangler.jsonc` 的 `vars` 中取 `telegram`（默认）或 `discord`，摘要和告警都发往该渠道；部署前检查也会校验该值。切换后，旧渠道的密钥仍在时，旧消息上的按钮照常可用。Gmail 原件备份的 3 项始终必填，通知密钥只需准备所选渠道的 3 项：
+**新通知只发往一个渠道。** `NOTIFICATION_PROVIDER` 在 `cloudflare.config.ts` 的 `env` 中取 `telegram`（默认）或 `discord`，摘要和告警都发往该渠道；部署前检查也会校验该值。切换后，旧渠道的密钥仍在时，旧消息上的按钮照常可用。Gmail 原件备份的 3 项始终必填，通知密钥只需准备所选渠道的 3 项：
 
 | 变量 | 适用范围 | 填写内容 |
 |---|---|---|
@@ -40,9 +41,9 @@
 | `DISCORD_USER_ID` | `NOTIFICATION_PROVIDER=discord` | 本人的正整数 Discord 用户 ID；Bot 须与本人共处至少一个个人服务器以发起私信 |
 | `DISCORD_PUBLIC_KEY` | `NOTIFICATION_PROVIDER=discord` | Discord 应用的 64 位十六进制 Ed25519 公钥；未设置时 `/discord/interactions` 返回 404 |
 
-`MAIL_KV` 也是必填绑定，在 `wrangler.jsonc` 的 `kv_namespaces` 中填写 namespace ID 和本地开发使用的 preview ID。它保存重投去重记录和 Gmail 直收的监听状态，不保存邮件内容。
+`MAIL_KV` 也是必填绑定，在 `cloudflare.config.ts` 中用 `bindings.kv` 填写 namespace ID，`pnpm dev` 使用本地模拟的 KV。它保存重投去重记录和 Gmail 直收的监听状态，不保存邮件内容。
 
-`MAIL_QUEUE` 同为必填绑定，用 `pnpm exec wrangler queues create synopsis-mail` 创建队列，再按 `wrangler.example.jsonc` 在 `queues` 中同时配置 `producers` 和 `consumers`。缺少 `producers` 时收到的邮件无法入队，缺少 `consumers` 时摘要不会发出，部署前检查会拦下这两种情况。`max_batch_size` 为 1，一封邮件的失败不影响其他邮件；`max_retries` 为 100，是 Queues 允许的最大值。
+`MAIL_QUEUE` 同为必填绑定，用 `pnpm exec cf queues create --queue-name synopsis-mail` 创建队列，再按 `cloudflare.config.example.ts` 同时配置 `env` 中的 `MAIL_QUEUE` 和 `triggers` 中的 `triggers.queue`。缺少 `MAIL_QUEUE` 时收到的邮件无法入队，缺少 `triggers.queue` 时摘要不会发出，部署前检查会拦下这两种情况。`maxBatchSize` 为 1，一封邮件的失败不影响其他邮件；`maxRetries` 为 100，是 Queues 允许的最大值。
 
 Gmail 授权过程见 [Gmail 设置](../gmail-oauth-setup.md)，Bot 设置分别见 [Telegram 设置](../telegram-setup.md) 和 [Discord 设置](../discord-setup.md)。
 
@@ -50,7 +51,7 @@ Gmail 授权过程见 [Gmail 设置](../gmail-oauth-setup.md)，Bot 设置分别
 
 **只配置其中一种。** `SUMMARY_PROVIDER` 取 `openai`（默认）、`openrouter` 或 `gemini`。代码按该变量选择实现，接口域名不会改变模式。模型没有默认值，必须填写；API key 只需准备当前模式对应的一项。
 
-| `SUMMARY_PROVIDER` | 必填模型（`vars`） | 必填密钥（本地 `.dev.vars` / 生产 Secret） | 可选地址变量及默认值 |
+| `SUMMARY_PROVIDER` | 必填模型（`env`） | 必填密钥（本地 `.dev.vars` / 生产 Secret） | 可选地址变量及默认值 |
 |---|---|---|---|
 | `openai` | `OPENAI_MODEL` | `OPENAI_API_KEY` | `OPENAI_BASE_URL=https://api.openai.com/v1` |
 | `openrouter` | `OPENROUTER_MODEL` | `OPENROUTER_API_KEY` | `OPENROUTER_BASE_URL=https://openrouter.ai/api/v1` |
@@ -62,30 +63,26 @@ Gmail 授权过程见 [Gmail 设置](../gmail-oauth-setup.md)，Bot 设置分别
 
 ### 通用 OpenAI 兼容模式
 
-最少在 `vars` 中配置以下内容，并写入 `OPENAI_API_KEY`：
+最少在 `env` 中配置以下内容，并写入 `OPENAI_API_KEY`：
 
-```json
-{
-  "SUMMARY_PROVIDER": "openai",
-  "OPENAI_MODEL": "YOUR_MODEL_ID"
-}
+```ts
+SUMMARY_PROVIDER: bindings.text("openai"),
+OPENAI_MODEL: bindings.text("YOUR_MODEL_ID"),
 ```
 
 `OPENAI_BASE_URL` 可省略，默认使用 OpenAI 官方地址。认证使用 `OPENAI_API_KEY` Bearer，请求路径追加 `/chat/completions`。
 
 请求固定发送 `reasoning_effort=low`。该参数只对推理模型有效，不接受该参数的模型可能返回 400。
 
-`OPENAI_EXTRA_BODY` 可省略，默认不传其他扩展参数。填写时使用 JSON 对象字符串，例如 `"{\"max_completion_tokens\":1024}"`。不能覆盖程序管理的 `model`、`messages` 和 `stream`；使用单条 user 消息和非流式请求。`temperature`、token 上限等可选参数由使用者按模型的接口文档填写。
+`OPENAI_EXTRA_BODY` 可省略，默认不传其他扩展参数。填写时使用 JSON 对象字符串，例如 `bindings.text('{"max_completion_tokens":1024}')`。不能覆盖程序管理的 `model`、`messages` 和 `stream`；使用单条 user 消息和非流式请求。`temperature`、token 上限等可选参数由使用者按模型的接口文档填写。
 
 例如通过通用模式访问 OpenRouter，允许填写：
 
-```json
-{
-  "SUMMARY_PROVIDER": "openai",
-  "OPENAI_BASE_URL": "https://openrouter.ai/api/v1",
-  "OPENAI_MODEL": "YOUR_OPENROUTER_MODEL_ID",
-  "OPENAI_EXTRA_BODY": "{\"provider\":{\"zdr\":true}}"
-}
+```ts
+SUMMARY_PROVIDER: bindings.text("openai"),
+OPENAI_BASE_URL: bindings.text("https://openrouter.ai/api/v1"),
+OPENAI_MODEL: bindings.text("YOUR_OPENROUTER_MODEL_ID"),
+OPENAI_EXTRA_BODY: bindings.text('{"provider":{"zdr":true}}'),
 ```
 
 此时密钥使用 `OPENAI_API_KEY`。请求始终使用 `OPENAI_MODEL` 指定的模型，额外参数原样发送，重试沿用相同的 ZDR 设置。配置检查校验模型名、基础地址和额外 JSON 参数。
@@ -98,13 +95,11 @@ Gmail 授权过程见 [Gmail 设置](../gmail-oauth-setup.md)，Bot 设置分别
 
 ### OpenRouter 专用模式
 
-最少在 `vars` 中配置以下内容，并写入 `OPENROUTER_API_KEY`：
+最少在 `env` 中配置以下内容，并写入 `OPENROUTER_API_KEY`：
 
-```json
-{
-  "SUMMARY_PROVIDER": "openrouter",
-  "OPENROUTER_MODEL": "YOUR_OPENROUTER_MODEL_ID"
-}
+```ts
+SUMMARY_PROVIDER: bindings.text("openrouter"),
+OPENROUTER_MODEL: bindings.text("YOUR_OPENROUTER_MODEL_ID"),
 ```
 
 以下均为可选项：
@@ -140,13 +135,11 @@ Gmail 授权过程见 [Gmail 设置](../gmail-oauth-setup.md)，Bot 设置分别
 
 ### Gemini 原生模式
 
-最少在 `vars` 中配置以下内容，并写入 `GEMINI_API_KEY`：
+最少在 `env` 中配置以下内容，并写入 `GEMINI_API_KEY`：
 
-```json
-{
-  "SUMMARY_PROVIDER": "gemini",
-  "GEMINI_MODEL": "YOUR_GEMINI_MODEL_ID"
-}
+```ts
+SUMMARY_PROVIDER: bindings.text("gemini"),
+GEMINI_MODEL: bindings.text("YOUR_GEMINI_MODEL_ID"),
 ```
 
 `GEMINI_BASE_URL` 可省略，默认使用 `https://generativelanguage.googleapis.com/v1beta`；仅使用代理等自定义入口时需要填写。无需配置 OpenAI 或 OpenRouter 的模型、密钥和基础地址。
@@ -165,7 +158,7 @@ Gmail 主备份成功时不会读取这些配置；Gmail 失败后尝试 Cloudfl
 |---|---|
 | `BACKUP_EMAIL_TO` | 本地 `.dev.vars` / 生产 Secret；能独立收信，避免再次路由回本 Worker |
 | `CF_EMAIL_FROM` | 本地 `.dev.vars` / 生产 Secret；已验证的 Cloudflare 发件地址 |
-| `EMAIL` 绑定 | 取消 `wrangler.jsonc` 中 `send_email` 的注释；`allowed_sender_addresses` 包含 `CF_EMAIL_FROM` 使用的地址 |
+| `EMAIL` 绑定 | 取消 `cloudflare.config.ts` 中 `EMAIL` 的注释；`allowedSenderAddresses` 包含 `CF_EMAIL_FROM` 使用的地址 |
 
 这些变量和绑定没有默认值。未配置兜底时，Gmail 写入失败就会通过所选通知渠道告警并报错，由发件方重投；此时原件备份完全依赖 Gmail。发信账号设置见 [Gmail 与兜底设置](../gmail-oauth-setup.md)。
 
@@ -175,11 +168,11 @@ Gmail 主备份成功时不会读取这些配置；Gmail 失败后尝试 Cloudfl
 
 | 变量 | 配置位置 | 填写内容 |
 |---|---|---|
-| `GMAIL_DIRECT_TOPIC` | `wrangler.jsonc` 的 `vars` | Pub/Sub 主题全名，格式 `projects/YOUR_GCP_PROJECT_ID/topics/YOUR_TOPIC`；所有账号共用 |
-| `GMAIL_DIRECT_LABEL` | `wrangler.jsonc` 的 `vars` | 账号 1 的 Gmail 过滤器为直收邮件添加的标签名称；嵌套标签写完整路径 |
+| `GMAIL_DIRECT_TOPIC` | `cloudflare.config.ts` 的 `env` | Pub/Sub 主题全名，格式 `projects/YOUR_GCP_PROJECT_ID/topics/YOUR_TOPIC`；所有账号共用 |
+| `GMAIL_DIRECT_LABEL` | `cloudflare.config.ts` 的 `env` | 账号 1 的 Gmail 过滤器为直收邮件添加的标签名称；嵌套标签写完整路径 |
 | `GMAIL_DIRECT_PUSH_SECRET` | 本地 `.dev.vars` / 生产 Secret | 自行生成的随机字符串，与 Pub/Sub 推送地址中的 `token` 参数一致，手动建立监听也使用它；所有账号共用 |
 | `GMAIL_REFRESH_TOKEN_<编号>` | 本地 `.dev.vars` / 生产 Secret | 第 2 个起的直收账号的 refresh token，编号从 2 开始，例如 `GMAIL_REFRESH_TOKEN_2`；使用与账号 1 相同的 OAuth 客户端取得 |
-| `GMAIL_DIRECT_LABEL_<编号>` | `wrangler.jsonc` 的 `vars` | 对应编号账号的过滤器标签名称，例如 `GMAIL_DIRECT_LABEL_2` |
+| `GMAIL_DIRECT_LABEL_<编号>` | `cloudflare.config.ts` 的 `env` | 对应编号账号的过滤器标签名称，例如 `GMAIL_DIRECT_LABEL_2` |
 
 账号 1 是 Gmail 主备份写入的账号，使用 `GMAIL_REFRESH_TOKEN` 和 `GMAIL_DIRECT_LABEL`。设置 `GMAIL_DIRECT_TOPIC` 后，Worker 把账号 1 和每个已设置的 `GMAIL_REFRESH_TOKEN_<编号>` 都视为直收账号，按编号从小到大逐个续期监听。每个账号的标签变量为必填；缺少时只有该账号的监听续期失败并告警，其他账号不受影响。修改主题或某个账号的标签后，[手动建立一次监听](../gmail-direct-setup.md#建立监听)，或等到每天台北时间 12:00 的定时任务。
 
@@ -187,7 +180,7 @@ Gmail 主备份成功时不会读取这些配置；Gmail 失败后尝试 Cloudfl
 
 ## 共用配置
 
-**以下全部可选，一般无需填写。** 需要调整时加入 `wrangler.jsonc` 的 `vars`。
+**以下全部可选，一般无需填写。** 需要调整时加入 `cloudflare.config.ts` 的 `env`。
 
 | 变量 | 省略时的默认值或行为 | 用途 |
 |---|---|---|

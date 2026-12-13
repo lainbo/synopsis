@@ -11,9 +11,9 @@ pnpm run deploy
 
 本项目使用 `pnpm`。安装或更新依赖前先确认 `pnpm-lock.yaml`，不要混用 npm/yarn/bun lockfile。
 
-依赖版本由 lockfile 固定，`pnpm-workspace.yaml` 仅允许 esbuild、workerd 安装脚本。新增依赖时检查来源和所需构建脚本。
+依赖版本由 lockfile 固定，`pnpm-workspace.yaml` 仅允许 workerd 安装脚本。新增依赖时检查来源和所需构建脚本。
 
-`pnpm verify:config` 只检查、不写文件。`pnpm run deploy` 先做同样的检查：确认 `MAIL_QUEUE` 队列的生产者和消费者都已配置，校验 `NOTIFICATION_PROVIDER`（`telegram` 或 `discord`），OpenRouter 模式查询公开模型列表确认模型存在，配置了固定供应商时再确认这些供应商提供对应模型，通用模式检查模型、地址和额外 JSON 参数，Gemini 检查模型和地址。随后类型检查并部署，不修改 `wrangler.jsonc`。
+`pnpm verify:config` 只检查、不写文件。`pnpm run deploy` 先做同样的检查：确认 `MAIL_QUEUE` 绑定和同名队列的 `triggers.queue` 都已配置，校验 `NOTIFICATION_PROVIDER`（`telegram` 或 `discord`），OpenRouter 模式查询公开模型列表确认模型存在，配置了固定供应商时再确认这些供应商提供对应模型，通用模式检查模型、地址和额外 JSON 参数，Gemini 检查模型和地址。随后类型检查、构建并部署，不修改 `cloudflare.config.ts`。`cf deploy` 会保留线上已有的 Secrets，也不改动 Email Routing 规则。
 
 ## 自动部署
 
@@ -31,20 +31,35 @@ pnpm hooks:enable
 
 ## 更新部署与回滚
 
-1. 更新前记录当前 Worker 版本 ID，备份本机 `wrangler.jsonc`；本地运行所需的 `.dev.vars` 另行安全保存。
+1. 更新前记录当前 Worker 版本 ID，备份本机 `cloudflare.config.ts`；本地运行所需的 `.dev.vars` 另行安全保存。
 2. 更新代码并执行 `pnpm install --frozen-lockfile`。继续使用原部署时，保留 Cloudflare 账号、Worker 名称、KV ID、队列、Secrets、发件绑定和 webhook 地址。
 3. 执行 `pnpm typecheck` 和 `pnpm test:e2e`（含打包），确认通过后执行 `pnpm run deploy`；部署命令会先检查配置。
 4. 访问 `/health` 确认 HTTP 入口有响应，再通过实际收信确认 Gmail 原件与附件、所选渠道的摘要和按钮行为；启用 Gmail 直收时，另发一封直收测试邮件确认推送和通知。`/health` 不能验证 KV、队列、发信绑定或外部账号，真实兜底效果也不能由本地模拟代替。
+
+### 从 Wrangler 迁移到 cf
+
+本机已有 `wrangler.jsonc` 时按以下步骤转换，线上的 Worker、KV、队列和 Secrets 继续使用：
+
+1. 在没有未提交改动的工作区生成 `cloudflare.config.ts`：
+
+```bash
+pnpm exec cf migrate
+```
+
+2. 删除文件中的 `throw` 语句和 `TODO(@cloudflare)` 注释。`preview_id` 的提示无需处理，本地开发使用模拟的 KV。迁移命令可能改动 `pnpm-workspace.yaml`，用 `git restore pnpm-workspace.yaml` 恢复。
+3. 执行 `pnpm exec cf auth login`，授权 Workers、KV 和 Queues 的编辑权限。cf 不使用 Wrangler 的登录信息。
+4. 执行 `pnpm exec cf deploy --dry-run` 核对绑定，再执行 `pnpm run deploy`。
+5. 确认线上正常后删除 `wrangler.jsonc`。
 
 ### 升级到使用队列的版本
 
 1. 创建队列：
 
 ```bash
-pnpm exec wrangler queues create synopsis-mail
+pnpm exec cf queues create --queue-name synopsis-mail
 ```
 
-2. 在本机 `wrangler.jsonc` 中按 `wrangler.example.jsonc` 加入 `queues`，将 `triggers` 的定时任务改为 `0 4 * * *`，删除 `CRON_LOCK_TTL_SECONDS` 和 `NOTIFICATION_RETRY_LIMIT`。
+2. 在本机 `cloudflare.config.ts` 中按 `cloudflare.config.example.ts` 加入 `MAIL_QUEUE` 和 `triggers.queue`，将 `triggers.scheduled` 的定时任务改为 `0 4 * * *`，删除 `CRON_LOCK_TTL_SECONDS` 和 `NOTIFICATION_RETRY_LIMIT`。
 3. 按上述步骤部署。
 
 升级后，旧版本发出的消息按钮会提示“操作不可用或已过期”；旧版本尚未补发的通知不再补发，原件仍在备份邮箱中；升级期间仍在被发件方重投的邮件可能再备份一次。KV 中的 `processing:*`、`email:*` 和 `msgmap:*` 不再使用，最多 7 天后过期；没有过期时间的 `gmail:auth_alert` 可以手动删除。
@@ -56,10 +71,11 @@ pnpm exec wrangler queues create synopsis-mail
 ### 回退
 
 ```bash
-pnpm exec wrangler rollback <目标版本ID>
+pnpm exec cf workers versions list
+pnpm exec cf workers deployments create --strategy percentage --versions '[{"version_id":"<目标版本ID>","percentage":100}]'
 ```
 
-同时按目标版本恢复本机配置。Worker 回滚不会回滚 KV 数据和队列中的任务。回退到不使用队列的版本时，先用 `pnpm exec wrangler queues consumer remove synopsis-mail <Worker 名称>` 移除消费者，再用该版本的代码和 `wrangler.jsonc` 重新部署，恢复当时的定时任务。为同一个 Worker 保留一个明确的部署来源，避免不同目录的自动部署相互覆盖。
+同时按目标版本恢复本机配置。Worker 回滚不会回滚 KV 数据和队列中的任务。回退到不使用队列的版本时，先用 `pnpm exec cf queues list` 和 `pnpm exec cf queues consumers list --queue-id <队列ID>` 查到消费者 ID，执行 `pnpm exec cf queues consumers delete <消费者ID> --queue-id <队列ID>` 移除消费者，再用该版本的代码和当时的 `wrangler.jsonc` 重新部署，恢复当时的定时任务。为同一个 Worker 保留一个明确的部署来源，避免不同目录的自动部署相互覆盖。
 
 ## 本地开发
 
@@ -72,7 +88,7 @@ pnpm dev
 健康检查：
 
 ```bash
-curl http://localhost:8787/health
+curl http://localhost:5173/health
 ```
 
 ## 实际运行观察规则

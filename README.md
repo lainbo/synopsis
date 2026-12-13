@@ -38,7 +38,7 @@ Gmail 主备份使用 `users.messages.insert`，写入 OAuth 授权账号。兜�
 
 ## 部署准备
 
-需要 Node.js 22 或以上版本、`package.json` 指定版本的 pnpm，以及以下资源：
+需要 Node.js 22.23+、24.22+ 或 26.12+，`package.json` 指定版本的 pnpm，以及以下资源：
 
 | 是否需要 | 资源 | 用途 |
 |---|---|---|
@@ -68,27 +68,26 @@ Gmail 主备份使用 `users.messages.insert`，写入 OAuth 授权账号。兜�
 
 ```bash
 pnpm install --frozen-lockfile
-cp wrangler.example.jsonc wrangler.jsonc
+cp cloudflare.config.example.ts cloudflare.config.ts
 cp .dev.vars.example .dev.vars
-pnpm exec wrangler login
-pnpm exec wrangler kv namespace create MAIL_KV
-pnpm exec wrangler kv namespace create MAIL_KV --preview
-pnpm exec wrangler queues create synopsis-mail
+pnpm exec cf auth login
+pnpm exec cf kv namespaces create --title MAIL_KV
+pnpm exec cf queues create --queue-name synopsis-mail
 ```
 
-编辑本机的 `wrangler.jsonc`，填写 Worker 名称和两个 KV ID。队列换用其他名称时，同时修改 `queues` 中的两处。`send_email` 是 Cloudflare 发信兜底绑定，示例中已注释，需要该兜底时再按下文配置。
+`cf` 是 Cloudflare 的命令行工具，随项目依赖安装，登录时需要授权 Workers、KV 和 Queues 的编辑权限。编辑本机的 `cloudflare.config.ts`，填写 Worker 名称和 KV ID。队列换用其他名称时，同时修改 `triggers.queue` 和 `MAIL_QUEUE` 两处。`EMAIL` 是 Cloudflare 发信兜底绑定，示例中已注释，需要该兜底时再按下文配置。
 
-真实 `wrangler.jsonc`、`.dev.vars` 和 `.env*` 被 Git 忽略，需自行安全备份。`.dev.vars` 供本地运行使用，不会自动成为生产 Secrets。
+真实 `cloudflare.config.ts`、`.dev.vars` 和 `.env*` 被 Git 忽略，需自行安全备份。`.dev.vars` 供本地运行使用，不会自动成为生产 Secrets。
 
 | 配置内容 | 本地开发 | 生产部署 |
 |---|---|---|
-| 账号信息、API key、webhook 密钥、兜底邮箱地址 | 填写 `.dev.vars` 对应项 | 使用 `pnpm exec wrangler secret put 变量名` 交互写入 |
-| 通知渠道、AI 模式、模型及可选参数 | `wrangler.jsonc` 的 `vars` | 随 `wrangler.jsonc` 部署 |
-| KV、队列、Cloudflare 发信绑定 | `wrangler.jsonc` 对应绑定项 | 随 `wrangler.jsonc` 部署 |
+| 账号信息、API key、webhook 密钥、兜底邮箱地址 | 填写 `.dev.vars` 对应项 | 使用 `pnpm exec cf workers secrets update 变量名 --type secret_text` 交互写入 |
+| 通知渠道、AI 模式、模型及可选参数 | `cloudflare.config.ts` 的 `env`，写成 `变量名: bindings.text("值")` | 随 `cloudflare.config.ts` 部署 |
+| KV、队列、Cloudflare 发信绑定 | `cloudflare.config.ts` 的 `env` 和 `triggers` | 随 `cloudflare.config.ts` 部署 |
 
 ### 1. 基础必填与通知二选一：Gmail + Telegram / Discord
 
-先完成 [Gmail OAuth 设置](docs/gmail-oauth-setup.md)，再在 `wrangler.jsonc` 的 `vars` 中设置 `NOTIFICATION_PROVIDER`（`telegram` 默认，或 `discord`），并按所选渠道完成 [Telegram Bot 设置](docs/telegram-setup.md) 或 [Discord 私信设置](docs/discord-setup.md)（只填所选渠道，另一渠道无需申请）：
+先完成 [Gmail OAuth 设置](docs/gmail-oauth-setup.md)，再在 `cloudflare.config.ts` 的 `env` 中设置 `NOTIFICATION_PROVIDER`（`telegram` 默认，或 `discord`），并按所选渠道完成 [Telegram Bot 设置](docs/telegram-setup.md) 或 [Discord 私信设置](docs/discord-setup.md)（只填所选渠道，另一渠道无需申请）：
 
 | 变量 | 适用范围 | 填什么 |
 |---|---|---|
@@ -104,27 +103,25 @@ pnpm exec wrangler queues create synopsis-mail
 
 Gmail OAuth 应用长期使用时应检查发布状态；External + Testing 下，本项目所需权限的 refresh token 通常在 7 天后过期。
 
-本地开发填写 `.dev.vars` 对应项。生产部署写入 Gmail 与所选通知渠道的 3 项密钥：
+本地开发填写 `.dev.vars` 对应项。生产密钥写入已部署的 Worker，首次部署先按[下文](#部署与验证)执行一次 `pnpm run deploy`。然后写入 Gmail 与所选通知渠道的 3 项密钥，命令会提示输入值：
 
 ```bash
-pnpm exec wrangler secret put GMAIL_CLIENT_ID
-pnpm exec wrangler secret put GMAIL_CLIENT_SECRET
-pnpm exec wrangler secret put GMAIL_REFRESH_TOKEN
+pnpm exec cf workers secrets update GMAIL_CLIENT_ID --type secret_text
+pnpm exec cf workers secrets update GMAIL_CLIENT_SECRET --type secret_text
+pnpm exec cf workers secrets update GMAIL_REFRESH_TOKEN --type secret_text
 # 选 Telegram（默认）时写入：
-pnpm exec wrangler secret put TG_BOT_TOKEN
-pnpm exec wrangler secret put TG_CHAT_ID
-pnpm exec wrangler secret put TG_WEBHOOK_SECRET
-# 选 Discord（vars 中设 NOTIFICATION_PROVIDER="discord"）时改为写入：
-# pnpm exec wrangler secret put DISCORD_BOT_TOKEN
-# pnpm exec wrangler secret put DISCORD_USER_ID
-# pnpm exec wrangler secret put DISCORD_PUBLIC_KEY
+pnpm exec cf workers secrets update TG_BOT_TOKEN --type secret_text
+pnpm exec cf workers secrets update TG_CHAT_ID --type secret_text
+pnpm exec cf workers secrets update TG_WEBHOOK_SECRET --type secret_text
+# 选 Discord（NOTIFICATION_PROVIDER 设为 discord）时改为写入：
+# pnpm exec cf workers secrets update DISCORD_BOT_TOKEN --type secret_text
+# pnpm exec cf workers secrets update DISCORD_USER_ID --type secret_text
+# pnpm exec cf workers secrets update DISCORD_PUBLIC_KEY --type secret_text
 ```
-
-首次使用 `secret put` 时，如果提示创建尚不存在的同名 Worker，可以创建；后续部署会上传完整程序。
 
 ### 2. AI 三选一：只填写所选供应商
 
-在 `wrangler.jsonc` 的 `vars` 中设置模式和模型，再写入对应密钥。模型名没有默认值，必须替换为所选服务实际可用的模型。
+在 `cloudflare.config.ts` 的 `env` 中设置模式和模型，再写入对应密钥。模型名没有默认值，必须替换为所选服务实际可用的模型。
 
 | 选择 | `SUMMARY_PROVIDER` | 该模式必填 | 可选基础地址及默认值 |
 |---|---|---|---|
@@ -134,17 +131,15 @@ pnpm exec wrangler secret put TG_WEBHOOK_SECRET
 
 **例如选择 Gemini**，把示例中 OpenAI 的模式和模型两项替换为：
 
-```json
-{
-  "SUMMARY_PROVIDER": "gemini",
-  "GEMINI_MODEL": "YOUR_GEMINI_MODEL_ID"
-}
+```ts
+SUMMARY_PROVIDER: bindings.text("gemini"),
+GEMINI_MODEL: bindings.text("YOUR_GEMINI_MODEL_ID"),
 ```
 
-以上是 `vars` 内的配置片段，保留文件中的其他设置。本地取消 `.dev.vars` 中 `GEMINI_API_KEY` 的注释并填入密钥；生产执行：
+以上是 `env` 内的配置片段，保留文件中的其他设置。本地取消 `.dev.vars` 中 `GEMINI_API_KEY` 的注释并填入密钥；生产执行：
 
 ```bash
-pnpm exec wrangler secret put GEMINI_API_KEY
+pnpm exec cf workers secrets update GEMINI_API_KEY --type secret_text
 ```
 
 这样就完成 Gemini 摘要配置，`GEMINI_BASE_URL` 可以省略。选择其他模式时，按表替换模式、模型和密钥名即可；两个示例文件也已按供应商分组。
@@ -159,16 +154,16 @@ Gmail 主备份成功时不会使用这些配置。正式收信建议配置 Clou
 |---|---|
 | `BACKUP_EMAIL_TO` | 能独立收信、不会路由回本 Worker 的邮箱 |
 | `CF_EMAIL_FROM` | 已验证的 Cloudflare 发件地址 |
-| `EMAIL` 绑定 | `wrangler.jsonc` 中名为 `EMAIL` 的 `send_email` 绑定，`allowed_sender_addresses` 包含 `CF_EMAIL_FROM` |
+| `EMAIL` 绑定 | `cloudflare.config.ts` 中名为 `EMAIL` 的 `bindings.sendEmail` 绑定，`allowedSenderAddresses` 包含 `CF_EMAIL_FROM` |
 
 <details>
 <summary>展开兜底配置步骤和生产 Secret 命令</summary>
 
-本地在 `.dev.vars` 中取消兜底项的注释并填写。生产先验证发件域名，取消 `wrangler.jsonc` 中 `send_email` 的注释并将 `allowed_sender_addresses` 替换为已验证发件地址，再写入收发件地址：
+本地在 `.dev.vars` 中取消兜底项的注释并填写。生产先验证发件域名，取消 `cloudflare.config.ts` 中 `EMAIL` 的注释并将 `allowedSenderAddresses` 替换为已验证发件地址，再写入收发件地址：
 
 ```bash
-pnpm exec wrangler secret put BACKUP_EMAIL_TO
-pnpm exec wrangler secret put CF_EMAIL_FROM
+pnpm exec cf workers secrets update BACKUP_EMAIL_TO --type secret_text
+pnpm exec cf workers secrets update CF_EMAIL_FROM --type secret_text
 ```
 
 发信账号准备见 [Gmail 与兜底设置](docs/gmail-oauth-setup.md)。未配置时，Gmail 写入失败就会告警并报错，由发件方重投。
@@ -177,7 +172,7 @@ pnpm exec wrangler secret put CF_EMAIL_FROM
 
 ### 4. 可选参数：默认可不填
 
-`SUMMARY_PROMPT` 默认使用内置中文提示词，`MAX_PARSE_BYTES` 默认 10 MiB。需要调整时再加入 `wrangler.jsonc` 的 `vars`，完整默认值见 [共用配置](docs/ai-maintenance/configuration-and-secrets.md#共用配置)。
+`SUMMARY_PROMPT` 默认使用内置中文提示词，`MAX_PARSE_BYTES` 默认 10 MiB。需要调整时再加入 `cloudflare.config.ts` 的 `env`，完整默认值见 [共用配置](docs/ai-maintenance/configuration-and-secrets.md#共用配置)。
 
 有些服务只接受 Gmail 地址时，可以开启 Gmail 直收通知：Gmail 过滤器给直收邮件加标签，Pub/Sub 推送到 Worker 后生成摘要。需要设置 `GMAIL_DIRECT_TOPIC`、`GMAIL_DIRECT_LABEL` 和 Secret `GMAIL_DIRECT_PUSH_SECRET`；监听更多 Gmail 账号时，每个账号再补一组带编号的 `GMAIL_REFRESH_TOKEN_2`、`GMAIL_DIRECT_LABEL_2` 等。步骤见 [Gmail 直收通知](docs/gmail-direct-setup.md)。
 
@@ -191,7 +186,7 @@ pnpm run deploy
 
 - `verify:config` 可用于部署前单独检查配置，不写文件；检查内容包括队列绑定、通知渠道和摘要配置，OpenRouter 模式会查询公开模型列表，确认模型存在；配置了固定供应商时，还会确认这些供应商提供对应模型。
 - `build` 使用示例配置在本地打包，不上传。
-- `deploy` 检查本机配置，再做类型检查并部署，不修改 `wrangler.jsonc`。
+- `deploy` 检查本机配置，再做类型检查、构建并部署，不修改 `cloudflare.config.ts`。
 
 部署后完成以下设置：
 

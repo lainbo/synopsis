@@ -60,12 +60,12 @@ const secrets = [
 ];
 let failed = false;
 for (const { path, oid } of files) {
-  if (/(^|\/)(\.wrangler|\.ace-tool|\.VSCodeCounter)\//.test(path) ||
+  if (/(^|\/)(\.cloudflare|\.wrangler|\.ace-tool|\.VSCodeCounter)\//.test(path) ||
     /(^|\/)\.claude\/settings\.local\.json$/.test(path)) {
     console.error(`本机配置或运维记录不能发布：${path}`); failed = true;
     continue;
   }
-  if (/(^|\/)(wrangler\.jsonc|wrangler\.local\..*|\.dev\.vars(?:\..*)?|\.env(?:\..*)?)$/.test(path) && !path.endsWith(".example")) {
+  if (/(^|\/)(cloudflare\.config\.ts|wrangler\.jsonc|wrangler\.local\..*|\.dev\.vars(?:\..*)?|\.env(?:\..*)?)$/.test(path) && !path.endsWith(".example")) {
     console.error(`私人配置不能发布：${path}`); failed = true;
     continue;
   }

@@ -19,9 +19,9 @@ https://www.googleapis.com/auth/gmail.modify
 7. 写入 Cloudflare Secrets：
 
 ```bash
-pnpm exec wrangler secret put GMAIL_CLIENT_ID
-pnpm exec wrangler secret put GMAIL_CLIENT_SECRET
-pnpm exec wrangler secret put GMAIL_REFRESH_TOKEN
+pnpm exec cf workers secrets update GMAIL_CLIENT_ID --type secret_text
+pnpm exec cf workers secrets update GMAIL_CLIENT_SECRET --type secret_text
+pnpm exec cf workers secrets update GMAIL_REFRESH_TOKEN --type secret_text
 ```
 
 三个值必须属于同一客户端及授权流程。不要共享 Playground 会话、授权响应截图或含凭据的请求链接。Worker 在运行时刷新 access token，只缓存在内存中。

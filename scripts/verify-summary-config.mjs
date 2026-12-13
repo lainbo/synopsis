@@ -1,18 +1,16 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { parse as parseJsonc, printParseErrorCode } from "jsonc-parser";
-
 const OPENROUTER_MODELS_URL =
   process.env.OPENROUTER_MODELS_URL || "https://openrouter.ai/api/v1/models";
-const WRANGLER_CONFIG_PATH = join(process.cwd(), "wrangler.jsonc");
+const CONFIG_URL = new URL("../cloudflare.config.ts", import.meta.url);
 
 async function main() {
-  const config = await readWranglerConfig();
-  const vars = config.vars ?? {};
+  const { env = {}, triggers = [] } = await readWorkerConfig();
+  const vars = Object.fromEntries(
+    Object.entries(env).flatMap(([name, binding]) => (binding?.type === "text" ? [[name, binding.value]] : []))
+  );
   const notificationProvider = parseNotificationProvider(vars.NOTIFICATION_PROVIDER);
   const summaryProvider = parseSummaryProvider(vars.SUMMARY_PROVIDER);
 
-  validateMailQueue(config.queues);
+  validateMailQueue(env.MAIL_QUEUE, triggers);
   validateBaseUrl(vars[`${summaryProvider.toUpperCase()}_BASE_URL`]);
   if (summaryProvider === "openai") {
     if (!parseOptionalString(vars.OPENAI_MODEL)) fail("通用模式必须配置 OPENAI_MODEL。");
@@ -93,30 +91,16 @@ async function main() {
   }
 }
 
-async function readWranglerConfig() {
-  let text;
+async function readWorkerConfig() {
+  let config;
 
   try {
-    text = await readFile(WRANGLER_CONFIG_PATH, "utf8");
+    ({ default: config } = await import(CONFIG_URL.href));
   } catch (error) {
-    fail(`无法读取 wrangler.jsonc：${formatError(error)}`);
+    fail(`无法加载 cloudflare.config.ts：${formatError(error)}`);
   }
 
-  try {
-    const errors = [];
-    const config = parseJsonc(text, errors, { allowTrailingComma: true });
-
-    if (errors.length > 0) {
-      const first = errors[0];
-      throw new Error(
-        `${printParseErrorCode(first.error)} at offset ${first.offset}`
-      );
-    }
-
-    return config;
-  } catch (error) {
-    fail(`wrangler.jsonc 不是合法 JSON/JSONC：${formatError(error)}`);
-  }
+  return config?.worker ?? fail("cloudflare.config.ts 缺少 worker 配置，请参照 cloudflare.config.example.ts 填写。");
 }
 
 function collectModelIds(vars) {
@@ -191,11 +175,12 @@ async function fetchOpenRouterModels() {
 }
 
 // 缺少生产者时收到的邮件无法入队，缺少消费者时摘要不会发出。
-function validateMailQueue(queues) {
-  const queue = queues?.producers?.find(({ binding }) => binding === "MAIL_QUEUE")?.queue;
-
-  if (!queue || !queues.consumers?.some((consumer) => consumer.queue === queue)) {
-    fail("wrangler.jsonc 缺少 MAIL_QUEUE 队列的 producers 或 consumers，请参照 wrangler.example.jsonc 补上 queues。");
+function validateMailQueue(queue, triggers) {
+  if (
+    queue?.type !== "queue" ||
+    !triggers.some((trigger) => trigger.type === "queue" && trigger.name === queue.name)
+  ) {
+    fail("cloudflare.config.ts 缺少 MAIL_QUEUE 绑定或同名队列的 triggers.queue，请参照 cloudflare.config.example.ts 补上。");
   }
 }
 
