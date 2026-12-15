@@ -180,8 +180,8 @@ importers:
         specifier: 2.0.3
         version: 2.0.3(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12))(workerd@1.20261208.1)
       '@cloudflare/workers-types':
-        specifier: 5.20261208.1
-        version: 5.20261208.1
+        specifier: 5.20261210.1
+        version: 5.20261210.1
       '@types/html-to-text':
         specifier: 9.0.4
         version: 9.0.4
@@ -252,6 +252,9 @@ packages:
 
   '@cloudflare/workers-types@5.20261208.1':
     resolution: {integrity: sha512-ydbxtJZ76JPAYAOsziih9KRqm3V+e7/qdKwPu7hl3yaEbINqwM+QzdzT9Y1o5hhEgUEZANtF2BjCYrFJCZt38w==}
+
+  '@cloudflare/workers-types@5.20261210.1':
+    resolution: {integrity: sha512-Vd0mQBI15mjxeXNt8Md6pALkdVQmVoMzN96TEFQscaku8O//kbYFBQI9KDLMPFNZs2sEFutGhwWgYiS0sfgsGg==}
 
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
@@ -1060,6 +1063,8 @@ snapshots:
     optional: true
 
   '@cloudflare/workers-types@5.20261208.1': {}
+
+  '@cloudflare/workers-types@5.20261210.1': {}
 
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
