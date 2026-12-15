@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.3",
-    "@cloudflare/workers-types": "5.20261208.1",
+    "@cloudflare/workers-types": "5.20261210.1",
     "@types/html-to-text": "9.0.4",
     "cf": "1.1.0",
     "typescript": "7.0.2",
