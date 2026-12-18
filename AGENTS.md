@@ -11,7 +11,6 @@ Cloudflare Workers 上的个人域名邮件中枢：原件先写入 Gmail，失�
 
 ## 不要做
 
-- 不要部署或改动 Cloudflare 上的资源（`pnpm run deploy`、`cf deploy`、`cf workers secrets`、`cf workers deployments create`）。本机可能开启了提交后自动部署（`git config synopsis.autoDeploy`），提交前先确认。
 - 真实配置只在被 Git 忽略的 `cloudflare.config.ts`、`.dev.vars` 和 Cloudflare Secrets 中。代码、文档、日志和回复里不写凭据、邮件正文、原始 MIME 或完整的供应商响应。
 
 ## 参考文档
