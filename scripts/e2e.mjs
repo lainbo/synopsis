@@ -215,6 +215,8 @@ function createEmailBinding() {
     sent,
     fail: false,
     async send(message) {
+      // 与 Cloudflare Email Sending 相同：邮件头的值为空时拒绝整封邮件。
+      if (Object.values(message.headers ?? {}).some((value) => !value)) throw new Error("E_HEADER_VALUE_INVALID");
       sent.push(message);
       if (binding.fail) throw new Error("send failed");
       return { messageId: `fallback-${sent.length}` };
@@ -224,13 +226,14 @@ function createEmailBinding() {
 }
 
 function buildRaw({
+  from = "Sender <sender@sender.test>",
   messageId = "<msg-1@sender.test>",
   to = "me@example.test",
   subject = "Test mail",
   body = "你好，这是一封测试邮件。验证码 123456。"
 } = {}) {
   const lines = [
-    "From: Sender <sender@sender.test>",
+    ...(from ? [`From: ${from}`] : []),
     `To: ${to}`,
     `Subject: ${subject}`,
     "Date: Mon, 30 Nov 2026 10:00:00 +0800",
@@ -616,6 +619,22 @@ const scenarios = {
         `${reason}：只在授权失效时提示重新授权`
       );
       check(results, t.buttons(messages[0]).length === 0, `${reason}：Gmail 中没有原件，不显示按钮`);
+    }
+  },
+
+  "Gmail 失败、邮件没有发件地址：兜底照常保存原件": async (results) => {
+    for (const [label, raw, env] of [
+      ["没有 From", buildRaw({ from: "" })],
+      ["From 只有名称", buildRaw({ from: "NAS Alert" })],
+      ["退信超过解析阈值", buildRaw(), { MAX_PARSE_BYTES: "10" }]
+    ]) {
+      const t = await setupTelegram({ env, routes: { "gmail.insert": () => json({}, 500) } });
+      const { error } = await t.deliver(buildMessage({ raw, from: "" }));
+      const [sent] = t.email.sent;
+      const text = t.upstream.of("telegram.sendMessage")[0]?.json.text ?? "";
+      check(results, !error && t.email.sent.length === 1, `${label}：兜底邮件发送成功`);
+      check(results, sent && Buffer.from(sent.attachments[0].content).equals(Buffer.from(raw)), `${label}：附带完整原件`);
+      check(results, text.includes("原件已发到备用邮箱"), `${label}：通知说明原件在备用邮箱`);
     }
   },
 

@@ -28,7 +28,8 @@ export async function sendCloudflareFallback(
     text: parsed.text || DEFAULT_FALLBACK_TEXT,
     html: parsed.html || undefined,
     headers: {
-      "X-Original-From": parsed.from,
+      // Email Sending 会因为空的邮件头拒绝整封邮件，没有发件地址时不带这一项。
+      ...(parsed.from && { "X-Original-From": parsed.from }),
       "X-Original-To": parsed.to,
       "X-Processing-Id": processingId
     },
