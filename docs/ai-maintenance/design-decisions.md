@@ -21,7 +21,7 @@
 
 ## 原件保存与去重
 
-Gmail 通过 multipart media upload 上传原始字节，避免将整个原件放入 JSON 的 base64 字段后额外增加体积。MIME 解析失败或超过解析阈值时，备份仍使用原始字节；兜底正文中的占位说明不能代替原件附件。
+Gmail 通过 multipart media upload 上传原始字节，避免将整个原件放入 JSON 的 base64 字段后额外增加体积。MIME 解析失败或超过解析阈值时，备份仍使用原始字节；兜底正文中的占位说明不能代替原件附件。Cloudflare Email Sending 会因为[空的邮件头](https://developers.cloudflare.com/email-service/reference/headers/)拒绝整封邮件，原邮件没有发件地址时（缺少 `From`，或退信超过解析阈值）兜底邮件不带 `X-Original-From`。
 
 每封邮件在 KV 中只有一条去重记录，保存 24 小时，写明原件在 Gmail 还是走了兜底、摘要任务是否已入队。发件方重投时据此跳过已经完成的步骤。记录读写失败不影响备份：读不到时按新邮件处理，写不进时重投可能再备份一次，多一份原件好过漏掉一份。
 
