@@ -227,6 +227,7 @@ function buildRaw({
   messageId = "<msg-1@sender.test>",
   to = "me@example.test",
   subject = "Test mail",
+  type = "text/plain",
   body = "你好，这是一封测试邮件。验证码 123456。"
 } = {}) {
   const lines = [
@@ -236,7 +237,7 @@ function buildRaw({
     "Date: Mon, 30 Nov 2026 10:00:00 +0800",
     ...(messageId ? [`Message-ID: ${messageId}`] : []),
     "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=utf-8",
+    `Content-Type: ${type}; charset=utf-8`,
     "",
     body,
     ""
@@ -624,6 +625,25 @@ const scenarios = {
       const t = await setupTelegram({ routes: { "gmail.insert": () => json({}, 500) } });
       const { error } = await t.deliver(buildMessage({ raw: buildRaw({ body }) }));
       check(results, !error && t.upstream.count("telegram.sendMessage") === 1, `${body.length} 字的正文可以入队并通知`);
+    }
+  },
+
+  "HTML 嵌套极深：照常通知和显示原文，兜底不重复": async (results) => {
+    // 未闭合的标签会逐行嵌套。
+    const raw = buildRaw({ type: "text/html", body: `<p>验证码 123456</p>\r\n${"<font color=red>row<br>\r\n".repeat(20000)}` });
+    for (const gmailUp of [true, false]) {
+      const label = gmailUp ? "Gmail 备份" : "兜底备份";
+      const t = await setupTelegram({ routes: gmailUp ? {} : { "gmail.insert": () => json({}, 500) } });
+      const { error } = await t.deliver(buildMessage({ raw }));
+      const retried = error && (await t.deliver(buildMessage({ raw })));
+      check(results, !error, `${label}：邮件处理不抛错${retried ? `，实际 ${error}` : ""}`);
+      check(results, t.email.sent.length === (gmailUp ? 0 : 1), `${label}：兜底邮件实际发送 ${t.email.sent.length} 封`);
+      check(results, t.upstream.count("telegram.sendMessage") === 1 && t.queue.delayed.length === 0, `${label}：发出摘要，任务不再重试`);
+      check(results, t.upstream.of("ai")[0]?.json.messages[0].content.includes("验证码 123456"), `${label}：正文交给 AI`);
+      if (gmailUp) {
+        await t.click("raw:1:g1");
+        check(results, t.upstream.of("telegram.editMessageText")[0]?.json.text.includes("验证码 123456"), "点「原文」显示正文");
+      }
     }
   },
 

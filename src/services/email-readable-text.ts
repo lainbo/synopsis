@@ -6,8 +6,12 @@ import { truncateAtGraphemeBoundary } from "../utils/text-limit";
 const MAX_SUMMARY_INPUT_LENGTH = 40000;
 const SUMMARY_INPUT_TRUNCATION_NOTICE = "（邮件内容过长，后续部分已省略）";
 
+// 转换按标签层级递归。未闭合的标签可以嵌套几千层，不限制时会栈溢出，邮件无法生成摘要。
+const MAX_HTML_DEPTH = 1000;
+
 const convertHtmlToText = compile({
   wordwrap: false,
+  limits: { maxDepth: MAX_HTML_DEPTH },
   selectors: [
     { selector: "a", options: { ignoreHref: true } },
     { selector: "img", format: "skip" },
